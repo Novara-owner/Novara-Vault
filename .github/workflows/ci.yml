@@ -15,7 +15,6 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
-  DOTNET_ROLL_FORWARD: LatestMajor
 
 jobs:
 
@@ -119,6 +118,9 @@ jobs:
             Write-Error 'dotnet-project-licenses install failed after 3 attempts'
             exit 1
           }
+          # 2.7.1 is a .NET 7 app; only its runtime needs to roll forward. Keeping this
+          # global also hit `dotnet tool install`, whose CLI crashed on newer runners.
+          $env:DOTNET_ROLL_FORWARD = 'LatestMajor'
           $dir = Join-Path $env:RUNNER_TEMP 'licenses'
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           & $tool -i . -m --outfile THIRD_PARTY_LICENSES.md -t --use-project-assets-json -u -f $dir --log-level Warning
