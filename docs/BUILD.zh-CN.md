@@ -17,6 +17,8 @@
 
 > **Windows SDK 路径说明：** `AppxMSBuildToolsPath` 指向 WinUI 生成 PRI 步骤所用的 Appx MSBuild 任务。本仓库**不包含**该属性——它属于**本机构建设置**而非工程设置——因此构建会回落到 .NET SDK 自带的路径。若你的 SDK 没有 `Microsoft.Build.Packaging.Pri.Tasks.dll`，会报 `MSB4062 ... ExpandPriContent`；此时可在命令行传入该属性（或写成环境变量），指向你本机 Visual Studio 的 `AppxPackage` 目录。
 
+> **目标系统：** 构建目标为 Windows 10 2004（内部版本 19041）或更高版本，x64。Windows 10 已于 2025 年 10 月 14 日结束支持；这不改变构建目标或安装器门槛，但不再承诺 Windows 10 的安全更新。
+
 ## 可复现的构建输入
 
 有三类输入被钉死，以保证同一份源码产出同一份字节：

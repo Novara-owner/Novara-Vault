@@ -71,7 +71,7 @@ Core design principles:
 | Layer | Technology |
 |----|------|
 | UI framework | WinUI 3 (Microsoft.WindowsAppSDK 2.5.1) |
-| Runtime | .NET 10 (`net10.0-windows10.0.26100.0`, Windows 10 2004 minimum) |
+| Runtime | .NET 10 (`net10.0-windows10.0.26100.0`, Windows 10 2004 minimum; Windows 10 is past end of support) |
 | Language | C# |
 | Rich-text editor | WebView2 (Tiptap rich text + markdown-it Markdown) |
 | Tray | H.NotifyIcon.WinUI |

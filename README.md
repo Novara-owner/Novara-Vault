@@ -37,6 +37,8 @@ Not a password manager. Not a notes app. A data control layer for the AI era —
 
 Today that layer takes the shape of memos (with built-in API-key connectivity testing), file paths, to-dos, sticky notes, and rich-text records, in one fast, native application that works fully offline. Since 13.0 it also includes **Novara Space** — a separate, password-protected place for sealed files and time capsules. Your data lives in `%LocalAppData%\Novara\` as a portable single-file database, optionally protected by **AES-256-GCM authenticated encryption** with a password of up to 64 characters.
 
+> **System requirements (2026):** Windows 10 version 2004 (build 19041) or later, x64. **Windows 10 reached end of support on 14 October 2025**; Novara still installs and runs on it, but no Windows 10 security updates are promised. Use a supported Windows release for a maintained operating system.
+
 ---
 
 ## Security & Privacy Lock

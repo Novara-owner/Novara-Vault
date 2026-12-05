@@ -17,6 +17,8 @@ How to build, publish, and package Novara from source.
 
 > **Windows SDK path note:** `AppxMSBuildToolsPath` points at the Appx package MSBuild tasks used by the WinUI PRI generation step. This repository does **not** ship the property — it is a build-machine setting, not a project setting — so the build falls back to the .NET SDK's own path. If your SDK lacks `Microsoft.Build.Packaging.Pri.Tasks.dll` you will see `MSB4062 ... ExpandPriContent`; in that case pass the property on the command line (or set it in the environment) to point at your Visual Studio installation's `AppxPackage` folder.
 
+> **Target OS:** builds target Windows 10 2004 (build 19041) or later, x64. Windows 10 is past its end of support (14 October 2025); this does not change the build target or installer gate, but no Windows 10 security updates are promised.
+
 ## Reproducible build inputs
 
 Three inputs are pinned so that the same source produces the same bytes:

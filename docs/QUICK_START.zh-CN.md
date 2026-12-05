@@ -8,6 +8,8 @@
 
 从 [Releases](https://github.com/Novara-owner/Novara-Vault/releases) 页（或 [README](../README.zh-CN.md) 中链接的官网）获取最新安装包。需要的话可以校验下载——[docs/VERIFYING.zh-CN.md](VERIFYING.zh-CN.md) 描述了 SHA-256、Sigstore 与 Authenticode 三种校验。运行安装器；除常规 UAC 提示外无需管理员权限。
 
+> **系统提示：** Novara 可在 Windows 10 2004（内部版本 19041）及以上、Windows 11，x64 上运行。Windows 10 已于 2025 年 10 月 14 日结束支持；Novara 仍可在其上运行，但不再承诺 Windows 10 的安全更新。
+
 ## 2. 走一遍首启向导
 
 首次启动有简短的欢迎向导（八页），介绍标签页、隐私锁、Novara Space 与数据模型。之后可随时在 设置 → 欢迎页展示 重放。

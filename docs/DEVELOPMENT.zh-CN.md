@@ -71,7 +71,7 @@ Novara 是一款**本地优先的个人知识管理四合一工具**（Windows �
 | 层 | 技术 |
 |----|------|
 | UI 框架 | WinUI 3（Microsoft.WindowsAppSDK 2.5.1） |
-| 运行时 | .NET 10（`net10.0-windows10.0.26100.0`，最低 Windows 10 2004） |
+| 运行时 | .NET 10（`net10.0-windows10.0.26100.0`，最低 Windows 10 2004；Windows 10 已结束支持） |
 | 语言 | C# |
 | 富文本编辑器 | WebView2（Tiptap 富文本 + markdown-it Markdown） |
 | 托盘 | H.NotifyIcon.WinUI |
