@@ -24,9 +24,9 @@ All integers are little-endian. `NOVA` is the four magic bytes `4E 4F 56 41`.
 Version 4 exists only for encrypted backups and snapshots (44-byte self-contained header). It is not
 a main-database version and is rejected by this reader on purpose.
 
-Version 1 plaintext is the canonical plaintext form: disabling the privacy lock rewrites the database
-as version 1 plaintext. Version 5 plaintext exists too (the v5 header stays in place when the lock is
-turned off); its integrity field covers the JSON body directly.
+Version 1 plaintext is the legacy plaintext form; databases that have not been upgraded to v5 keep it.
+Version 5 plaintext exists too (the v5 header stays in place when the lock is turned off); its
+integrity field covers the JSON body directly.
 
 ---
 
