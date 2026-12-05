@@ -6,7 +6,7 @@ Five steps from download to daily use. Novara is local-first: everything stays i
 
 ## 1. Download and install
 
-Grab the latest installer from the [Releases](https://github.com/Novara-owner/Novara-Vault/releases) page (or from the official site linked in [README.md](../README.md)). Verify the download if you like — [docs/VERIFYING.md](VERIFYING.md) describes the SHA-256, Sigstore and Authenticode checks. Run the installer; no administrator rights are needed beyond the usual UAC prompt.
+Grab the latest installer from the [Releases](https://github.com/Novara-owner/Novara-Vault/releases) page (or from the official site linked in [README.md](../README.md)). Verify the download if you like — [docs/VERIFYING.md](VERIFYING.md) describes the SHA-256 and Sigstore checks (the installer is not Authenticode-signed, so Windows may show a SmartScreen warning). Run the installer; no administrator rights are needed beyond the usual UAC prompt.
 
 > **System note:** Novara runs on Windows 10 2004 (build 19041)+ and Windows 11, x64. Windows 10 is past its end of support (14 October 2025); Novara still runs there, but no Windows 10 security updates are promised.
 

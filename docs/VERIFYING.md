@@ -86,4 +86,4 @@ python docs/seal_reference_reader.py --vector Novara.Tests/Fixtures/seal-contain
 
 ## Code signing
 
-The Windows installer is **not Authenticode-signed yet**: SmartScreen may show a warning on first run. Use "More info → Run anyway" only after verifying the SHA-256 — and, for 10.1 and later, the Sigstore signature above. How the installer is signed once that changes — and who approves each release — is written down in the [code signing policy](CODE_SIGNING_POLICY.md).
+The Windows installer is **not Authenticode-signed**: SmartScreen may show a warning on first run and Windows does not display a verified publisher. Novara does not provide Authenticode signing (see the [code signing policy](CODE_SIGNING_POLICY.md)). Use "More info → Run anyway" only after verifying the SHA-256 — and, for 10.1 and later, the Sigstore signature above.

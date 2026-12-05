@@ -146,7 +146,7 @@ This release is about being verifiable from the outside. The feature list is sho
 
 - **A public threat model** - the security policy's threat section is now a standalone bilingual document covering the protected assets, the attacker classes, the safety assumptions, the non-goals and the mitigations.
 - **Dependency and licence audits** - every push restores in locked mode, fails on critical dependency advisories, and checks the committed third-party licence inventory against what the build actually resolves. Line coverage is measured on every push and must stay above 80%.
-- **A code signing policy** - who authors, reviews and approves release binaries, and where the signing certificate comes from, are documented in `docs/CODE_SIGNING_POLICY.md`.
+- **A code signing policy** - who authors, reviews and approves release binaries, and how release signatures (Sigstore, not Authenticode) are produced, are documented in `docs/CODE_SIGNING_POLICY.md`.
 
 ## [9.4.0] - 2026-10-08
 

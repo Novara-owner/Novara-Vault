@@ -21,9 +21,9 @@ Releases are produced by the CI workflow in this repository ([`.github/workflows
 | Desktop build | Builds the WinUI desktop application | Yes |
 | Release artifacts | Publishes the self-contained sync-server binary | Yes |
 | Package installer | Triggered manually; builds the Windows installer and compares two publishes byte for byte | Yes |
-| Sign release artifacts | **10.1+** signs the container image and the installer (see below) | Yes |
+| Sign release artifacts | **10.1+** signs the container image and the installer with Sigstore (not Authenticode; see below) | Yes |
 
-**Since 10.0 the Windows installer is built by the CI workflow from the tagged source** and attached to the release page; signing is produced by the same pipeline from 10.1 on, not by hand (10.0.0 shipped without a signature bundle). Up to and including 9.4.0 the installer was packaged on the release machine from the same sources. Installers signed under the [code signing policy](CODE_SIGNING_POLICY.md) are likewise built by the CI workflow from the tagged source.
+**Since 10.0 the Windows installer is built by the CI workflow from the tagged source** and attached to the release page; the Sigstore signature is produced by the same pipeline from 10.1 on, not by hand (10.0.0 shipped without a signature bundle). Up to and including 9.4.0 the installer was packaged on the release machine from the same sources. The installer is not Authenticode-signed — see the [code signing policy](CODE_SIGNING_POLICY.md).
 
 ## What every release ships
 
@@ -48,13 +48,13 @@ We would rather state the limits than let you assume more than we can show.
 
 - **Not reproducible from this public repository.** This repository is a *release snapshot*: comments are stripped and a few machine-specific build settings are removed before publishing. Stripping comments does not change compiled code, but the sanitizer also rewrites files that ship **inside the installer** (the helper `.cmd` files), so a build from the public tree cannot reproduce the published bytes. Reproduction is defined against **the frozen source commit in our development repository**, and each release records its toolchain versions.
 - **Not reproducible across machines.** Level 1 means *same environment*. A different Visual Studio / Windows SDK installation supplies different XAML and resource compilers, which changes the output. We would rather record the toolchain than pretend it does not matter.
-- **The installer is not Authenticode-signed yet**, so SmartScreen may still warn on first run — see [VERIFYING.md](VERIFYING.md).
+- **The installer is not Authenticode-signed**, so SmartScreen may warn on first run and Windows does not show a verified publisher — see [VERIFYING.md](VERIFYING.md).
 - **The shipped binaries contain debug information.** We ship `.pdb` files next to the executable so that a crash report from your machine can name the exact source line. Release builds map source paths to a neutral root, but the debug metadata still records the build's own file layout.
 - **No independent audit.** The OpenSSF Scorecard is automated, and our threat model is our own. Neither is a third-party security audit.
 
 ## Signing (10.1 and later)
 
-From 10.1 on, container images and installers are signed with [Sigstore](https://www.sigstore.dev/) in **keyless** mode, by the same workflow that produces the release; 10.0.0 shipped without a signature bundle (the signing job's failed first run has been fixed; see [VERIFYING.md](VERIFYING.md)). There is no long-lived signing key to steal: each signature carries a short-lived certificate that pins the repository, the workflow file and the tag, and it is recorded in the public transparency log. The verification commands are in [VERIFYING.md](VERIFYING.md).
+From 10.1 on, container images and installers are signed with [Sigstore](https://www.sigstore.dev/) in **keyless** mode, by the same workflow that produces the release; 10.0.0 shipped without a signature bundle (the signing job's failed first run has been fixed; see [VERIFYING.md](VERIFYING.md)). This is **not Authenticode**: it proves which workflow, repository and tag produced the bytes, but Windows still has no verified publisher for the installer. There is no long-lived signing key to steal: each signature carries a short-lived certificate that pins the repository, the workflow file and the tag, and it is recorded in the public transparency log. The verification commands are in [VERIFYING.md](VERIFYING.md).
 
 ### Signed version tags
 

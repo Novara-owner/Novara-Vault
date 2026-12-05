@@ -86,4 +86,4 @@ python docs/seal_reference_reader.py --vector Novara.Tests/Fixtures/seal-contain
 
 ## 代码签名
 
-Windows 安装包**暂未做 Authenticode 签名**：首次运行时 SmartScreen 可能弹提示。请先完成上文的 SHA-256 校验（10.1 起的版本可再完成 Sigstore 签名校验），再选择「更多信息 → 仍要运行」。该状态一旦改变，签名方式与每次发布的批准流程都写在[代码签名政策](CODE_SIGNING_POLICY.zh-CN.md)里。
+Windows 安装包**没有 Authenticode 签名**：首次运行时 SmartScreen 可能弹提示，Windows 也不显示经过验证的发布者。Novara 不提供 Authenticode 签名（见[代码签名政策](CODE_SIGNING_POLICY.zh-CN.md)）。请先完成上文的 SHA-256 校验（10.1 起的版本可再完成 Sigstore 签名校验），再选择「更多信息 → 仍要运行」。

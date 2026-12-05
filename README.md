@@ -325,7 +325,7 @@ Your data moves with you, freely and without vendor lock-in:
 
 ## Code signing policy
 
-Free code signing provided by SignPath.io, certificate by SignPath Foundation. Authors, reviewers and approvers: [@Novara-owner](https://github.com/Novara-owner). Privacy policy: [PRIVACY.md](PRIVACY.md). Full policy: [docs/CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md).
+Novara does **not** provide Authenticode code signing. The Windows installer is built by CI from the tagged source; verify it with the SHA-256 and Sigstore instructions in [docs/VERIFYING.md](docs/VERIFYING.md). Because it carries no Authenticode signature, Windows may show a SmartScreen warning on first run. Full policy: [docs/CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md).
 
 ## License
 
