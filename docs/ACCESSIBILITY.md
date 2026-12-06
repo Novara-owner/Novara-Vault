@@ -18,7 +18,7 @@ Novara is built on WinUI 3, which provides the UI Automation (UIA) layer, keyboa
 
 ## Visual accessibility
 
-- Focus visuals are the WinUI default system focus rectangles — always drawn, never suppressed.
+- Focus rectangles are intentionally suppressed on Novara's custom-styled controls (`UseSystemFocusVisuals=False`) to keep the visual system calm; keyboard operability is unchanged and screen readers still track focus through UI Automation, while text inputs keep their focused border to mark the editing context.
 - Light and dark themes follow the system setting; the brand and danger accent colours are defined per theme with contrast in mind, and paper-style themes soften the accents while keeping text contrast.
 - Motion respects the app's animation switch (Settings → 显示模式), so users sensitive to movement can turn the decorative animation system off.
 
