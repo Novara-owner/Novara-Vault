@@ -139,7 +139,7 @@ Since 5.0, Novara can expose a **local MCP server** so that an AI agent can read
 Novara is deliberately minimal in what it touches:
 
 - **Its own data directory** (`%LocalAppData%\Novara\`, or `Novara-Dev` for development builds) — reads and writes only here.
-- **Files/folders you choose** — the "path backup" feature lets you register file or folder paths. Novara checks whether those specific paths exist (a green/red border) and, when you click, opens them in File Explorer. It does **not** scan your whole disk and does not read unrelated files.
+- **Files/folders you choose** — the file page lets you register file or folder paths and launch programs or scripts. Novara checks whether those specific paths exist (a green/red border); it only launches a program, opens its location or copies the path when you ask it to. It does **not** scan your whole disk and does not read unrelated files.
 - **File/folder pickers** — when you create or edit a path entry, the picker lets you select a file or folder yourself.
 - **A local named pipe** — used only by the optional MCP interface to receive tool calls from the `NovaraMCP.exe` process on the same machine.
 - **Windows registry (current user only, `HKCU`)** — Novara writes a few small, user-scoped registry entries for optional features you turn on:

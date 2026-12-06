@@ -17,7 +17,7 @@
 6. [隐私锁与锁屏页](#6-隐私锁与锁屏页)
 7. [欢迎页](#7-欢迎页)
 8. [备忘页（BasicMemoPage）](#8-备忘页basicmemopage)
-9. [路径备份页（FilePathPage）](#9-路径备份页filepathpage)
+9. [程序与脚本启动器页（FilePathPage）](#9-程序与脚本启动器页filepathpage)
 10. [计划页（PlanPage）](#10-计划页planpage)
 11. [记录页与编辑器（DiaryPage / DiaryEditorPage）](#11-记录页与编辑器diarypage--diaryeditorpage)
 12. [设置页与工具页（SettingsPage / ToolsPage）](#12-设置页与工具页settingspage--toolspage)
@@ -327,7 +327,7 @@ Novara/
 
 ---
 
-## 9. 路径备份页（FilePathPage）
+## 9. 程序与脚本启动器页（FilePathPage）
 
 标签页 2，程序与脚本启动器（原路径备份）：卡面左侧只有名称与单行路径，右侧只有一个启动按钮。
 
@@ -845,7 +845,7 @@ Novara/
 │                              ReminderScheduler / ChunkedRender / HtmlSanitizer / RelayCommand 等
 ├── Pages/
 │   ├── BasicMemoPage         备忘页
-│   ├── FilePathPage          路径备份页
+│   ├── FilePathPage          程序与脚本启动器页
 │   ├── PlanPage              计划页（待办 + 便签）
 │   ├── DiaryPage             记录页列表
 │   ├── DiaryEditorPage       记录编辑器（WebView2 富文本 + Markdown）

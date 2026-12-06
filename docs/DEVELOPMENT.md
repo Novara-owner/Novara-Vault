@@ -17,7 +17,7 @@
 6. [Privacy Lock & Lock Screen](#6-privacy-lock--lock-screen)
 7. [Welcome Page](#7-welcome-page)
 8. [Memo Page (BasicMemoPage)](#8-memo-page-basicmemopage)
-9. [File Path Backup Page (FilePathPage)](#9-file-path-backup-page-filepathpage)
+9. [Program and Script Launcher Page (FilePathPage)](#9-program-and-script-launcher-page-filepathpage)
 10. [Plan Page (PlanPage)](#10-plan-page-planpage)
 11. [Records Page & Editor (DiaryPage / DiaryEditorPage)](#11-records-page--editor-diarypage--diaryeditorpage)
 12. [Settings & Tools Pages (SettingsPage / ToolsPage)](#12-settings--tools-pages-settingspage--toolspage)
@@ -327,7 +327,7 @@ Tab 1, manages memo groups and entries.
 
 ---
 
-## 9. File Path Backup Page (FilePathPage)
+## 9. Program and Script Launcher Page (FilePathPage)
 
 Tab 2, program & script launcher (formerly path backup): each card shows only its name and a single path line on the left, with one launch button on the right.
 
@@ -845,7 +845,7 @@ Novara/
 │                              ReminderScheduler / ChunkedRender / HtmlSanitizer / RelayCommand, etc.
 ├── Pages/
 │   ├── BasicMemoPage         memo page
-│   ├── FilePathPage          file path backup page
+│   ├── FilePathPage          program and script launcher page
 │   ├── PlanPage              plan page (todo + note)
 │   ├── DiaryPage             records list page
 │   ├── DiaryEditorPage       records editor (WebView2 rich text + Markdown)
