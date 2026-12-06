@@ -21,7 +21,7 @@ Settings → Privacy access lock lets you set a lock password. With the lock on,
 ## 4. Learn the four tabs
 
 - **Memo** — grouped entries for accounts, keys and notes; the most sensitive zone.
-- **File path** — quick access to folders and documents you keep coming back to.
+- **Launcher** — keep BAT / CMD / PS1 / EXE programs and scripts as cards and start them in one click; path checks act as a pre-launch health check.
 - **Plan** — todo cards with subtasks and sticky notes; notes can be pinned to the desktop.
 - **Records** — diary and documents with a rich editor, full-text search and a recycle bin.
 

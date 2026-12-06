@@ -49,7 +49,7 @@ Four tabs + a settings page + an optional privacy lock:
 | Tab | Function |
 |--------|------|
 | **Memo** | Manages account / password / API Key / email / website / bank card / WiFi / ID / custom entries in groups; per-field copy buttons, TOTP two-factor, star & pin, API connectivity detection |
-| **File path backup** | Registers local file / folder paths, one-click existence / validity detection (brand-blue / red status), copy / open |
+| **Program & script launcher** | Registers program / script / file / folder paths; single launch button (arguments / working directory / always-admin configurable), gold divider on runnable cards, existence detection (brand-blue / red) |
 | **Plan** | Todo + note cards (star / pin / sort / expand); "Send to desktop" standalone sticky note; timed reminders |
 | **Records** | Rich-text diary (HTML) + Markdown document dual-format editor, timeline review, filtering |
 
@@ -329,24 +329,25 @@ Tab 1, manages memo groups and entries.
 
 ## 9. File Path Backup Page (FilePathPage)
 
-Tab 2, registers local file / folder paths.
+Tab 2, program & script launcher (formerly path backup): each card shows only its name and a single path line on the left, with one launch button on the right.
 
 ### 9.1 Features
 
-- Path card: name / path / note three lines.
-- Path validity detection: valid = brand color (deep / light theme `#7276FF`, paper themes follow their scheme) / invalid = the theme's danger red `AppDangerTextBrush`.
-- Five detection triggers: create / edit validation, 30-minute timer, startup detection, full scan from the empty area, single-card right-click detection.
-- Copy path Toast "Copied" disappears in 2 seconds; one-click open with `explorer /select` to highlight.
-- The "open containing folder" button on an invalid card is **always clickable**: tapping it shows "Invalid path — please check the file or folder status" without actually opening; valid cards behave as before (directories open directly, files get located).
-- New / edit dialog has "Select file / Select folder" dual buttons (Picker, `InitializeWithWindow` binds the main window handle).
-- Path input auto-strips quotes; invalid / blank is rejected on create.
-- Pinned single card first; drag sorting.
+- Card: name / single path line (property and note rows are gone); single launch button on the right (circle + triangle, brand blue, danger red when invalid), the whole circle scales to 1.3 on hover; the focus ring appears only during keyboard navigation.
+- Runnable marker: no extra icon — cards whose target is a runnable type (EXE/MSI/MSIX/APPX/COM/SCR/CPL/MSC/JAR, BAT/CMD/PS1/VBS/VBE/JS/JSE/WSF/WSH/SH/PY/PYW/AHK/AU3, LNK/URL) use a gold divider line `#FFD700`; ordinary paths keep the neutral divider; folders fall back to neutral; invalid runnable cards keep the gold divider (the red border and red launch icon carry the failure state).
+- Launch semantics: the launch button applies "always admin" and "always use arguments"; the context menu offers "Run as administrator" and "Run with arguments" (hidden when no arguments are saved, inherits always-admin); a missing working directory falls back to the file's directory with a notice; `.lnk` keeps the shortcut's own working directory.
+- Configure dialog: read-only properties (type / full path / size / file count / created·modified / last check) + launch arguments + "always use these arguments" (grayed out and unchecked while arguments are empty; auto-checked once on first input) + working directory (browse / clear, empty = file directory) + "always run as administrator"; folders hide the three launch blocks.
+- Path validity detection: valid = brand color (deep / light theme `#7276FF`, paper themes follow their scheme) / invalid = the theme's danger red `AppDangerTextBrush`; five triggers: create / edit, 30-minute timer, startup, full scan from the empty area, single-card right-click.
+- Copy path Toast; open containing folder with `explorer /select`; invalid cards only show a notice instead of launching / opening.
+- Pinned card first; drag sorting.
 
 ### 9.2 Core implementation
 
+- `FilePathLaunchPlan` / `FilePathLauncher` (Novara.Core): launch decision table and `ProcessStartInfo` construction (admin `runas`, error classification).
+- `FilePathRunnable`: extension → runnable boolean (case-insensitive, 25 types).
+- `_launchButtons` / `_launchIconShapes` / `_cardDividers`: single launch button, circle + triangle brushes, divider references.
 - `_autoCheckTimer`: 30-minute DispatcherTimer full detection.
-- `_cardBaseBorderColor`: card base border color (used to restore on hover).
-- Card hover: only that card's border changes color + lifts up (independent brush copy, does not contaminate other cards).
+- `_cardBaseBorderColor`: card base border color (used to restore on hover); card hover: only that card's border changes color + lifts up (independent brush copy).
 - Drag sorting: ghost copy (same stable version as the plan page).
 
 ---

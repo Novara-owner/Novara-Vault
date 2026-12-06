@@ -35,7 +35,7 @@ Novara is a **local-first personal data control layer — for you, and for your 
 
 Not a password manager. Not a notes app. A data control layer for the AI era — **both you and your AI can use the data, but only you hold the keys.**
 
-Today that layer takes the shape of memos (with built-in API-key connectivity testing), file paths, to-dos, sticky notes, and rich-text records, in one fast, native application that works fully offline. Since 13.0 it also includes **Novara Space** — a separate, password-protected place for sealed files and time capsules. Your data lives in `%LocalAppData%\Novara\` as a portable single-file database, optionally protected by **AES-256-GCM authenticated encryption** with a password of up to 64 characters.
+Today that layer takes the shape of memos (with built-in API-key connectivity testing), a **program & script launcher** (formerly file path backup), to-dos, sticky notes, and rich-text records, in one fast, native application that works fully offline. Since 13.0 it also includes **Novara Space** — a separate, password-protected place for sealed files and time capsules. Your data lives in `%LocalAppData%\Novara\` as a portable single-file database, optionally protected by **AES-256-GCM authenticated encryption** with a password of up to 64 characters.
 
 > **System requirements (2026):** Windows 10 version 2004 (build 19041) or later, x64. **Windows 10 reached end of support on 14 October 2025**; Novara still installs and runs on it, but no Windows 10 security updates are promised. Use a supported Windows release for a maintained operating system.
 
@@ -92,14 +92,20 @@ The relay probe is Novara's standout feature for the API-relay era: it sends ran
   <img src="images/English-API-v13.png" alt="API connectivity test and relay probe" width="720" />
 </p>
 
-## File Path Manager
+## Program & Script Launcher
 
-Save and organize file and folder paths you access frequently. One click copies the path, another opens it in Explorer with the file or folder highlighted. When creating or editing an entry, type the path or pick it with the built-in file/folder pickers.
+The former path backup page is now a launcher for programs and scripts: keep a BAT, CMD, PS1 or EXE off your desktop and still start it in one click. Each card keeps its name, full path and a single launch button, and can store a launch configuration — arguments, working directory, and always-run-as-administrator.
 
-Novara continuously validates every saved path with instant visual feedback: a **green border** means the path exists, a **red border** means it is missing or inaccessible. Checks run on create/edit, on a 30-minute timer, on startup, on a full scan from the empty area, or via right-click on an individual card.
+Path probing now serves as a **pre-launch health check**: a **green border** means the target exists, a **red border** means it is missing or inaccessible. Checks run on create/edit, on a 30-minute timer, on startup, on a full scan from the empty area, or via right-click on an individual card.
+
+Cards whose target is a runnable type (EXE/MSI/MSIX/APPX/COM/SCR/CPL/MSC/JAR, BAT/CMD/PS1/VBS/VBE/JS/JSE/WSF/WSH/SH/PY/PYW/AHK/AU3, LNK/URL) mark themselves with a **gold divider line**; ordinary paths keep the neutral divider. A missing runnable target keeps its gold divider — the red border and red launch icon already tell you the target is gone, while the divider answers "is this a launchable entry?".
+
+Right-click any card for **Run as administrator**, **Run with arguments** (hidden when no arguments are saved), open the containing folder, copy the path, **Configure**, **Edit**, pin, star, re-check, or delete. Configure manages saved arguments (used by default, or only from the context menu), the working directory, and always-run-as-administrator; Edit changes name, path and note.
+
+Why not a memo entry type? Memos store data; this page performs actions. Keeping launching on its own page keeps the keyboard and safety semantics of a launcher separate from text records.
 
 <p align="center">
-  <img src="images/English-FilePage-v13.png" alt="File path manager" width="720" />
+  <img src="images/English-FilePage-v13.png" alt="Program and script launcher" width="720" />
 </p>
 
 ## Task Dashboard
