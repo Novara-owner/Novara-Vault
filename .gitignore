@@ -14,3 +14,4 @@ Thumbs.db
 desktop.ini
 *.log
 logs/
+TestResults/
