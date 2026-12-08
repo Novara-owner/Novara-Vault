@@ -304,6 +304,10 @@ Your data moves with you, freely and without vendor lock-in:
 - **Markdown export** — per-entry Markdown, with or without images
 - **Rolling auto-backup** — up to 10 local snapshots you can restore from
 
+## Beyond Windows
+
+Cross-platform development is on the roadmap: ports to iOS, macOS, Linux and Android are planned and under development, expected to be completed within a few months. No release dates are promised until the builds pass the same verification bar as the Windows release. If you want to be notified when a cross-platform build ships, email **owner@novara.xin** with the subject line `[Cross-platform]` and we will add you to the announcement list.
+
 ## Startup, Tray & System Integration
 
 - **Auto-start with Windows** — your workspace is ready when you log in
