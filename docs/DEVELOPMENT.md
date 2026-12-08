@@ -57,7 +57,7 @@ Core design principles:
 
 - **Local-first**: all data is stored in a local single file (`%LocalAppData%\Novara\data.novadb`), no cloud sync, no telemetry.
 - **Optional encryption**: AES-256-GCM with Argon2id (v5) or PBKDF2 (older formats); the whole database is encrypted when the privacy lock is on.
-- **Privacy lock**: optional; lock-screen password + lockout duration that increases after 5 failures; supports Windows Hello unlock.
+- **Privacy lock**: optional; lock-screen password + a 30-minute lockout after 5 consecutive failures; supports Windows Hello unlock.
 - **Five languages**: Simplified Chinese / Traditional Chinese / English / 한국어 / 日本語.
 - **Theme**: light / dark / follow system + Paper tier (four paper color schemes, since 9.0).
 - **Desktop sticky note**: a standalone `StickNoteHost` process, linked with the main app's "Send to desktop".
@@ -159,7 +159,7 @@ The file header is a fixed 22 bytes:
 
 **EntryField (entry field)**: `Label` / `Value` / `CanCopy` (whether one-click copy is allowed; true for sensitive fields).
 
-**FilePathEntry (file path entry)**: `Id` / `Name` / `Path` / `Note` / `CreatedAt` / `IsStarred` / `IsPinned` / `IsDeleted` / `DeletedAt` / `WorkspaceId`. (The path page keeps UI-list order; there is no separate `Order` field.)
+**FilePathEntry (file path entry)**: `Id` / `Name` / `Path` / `Note` / `CreatedAt` / `IsStarred` / `IsPinned` / `IsDeleted` / `DeletedAt` / `WorkspaceId`, plus the 14.0 launch fields `LaunchArguments` / `WorkingDirectory` / `AlwaysUseArguments` / `AlwaysAdmin` (older records read them as defaults). (The path page keeps UI-list order; there is no separate `Order` field.)
 
 **TodoCard (todo)**: `Id` / `Title` / `IconKey` / `MainText` / `SubTexts` / `CheckedStates` / `CreatedAt` / `IsStarred` / `IsPinned` / `IsDeleted` / `DeletedAt` / `Order` / `ReminderAt` / `ReminderSetAt` / `WorkspaceId`.
 
@@ -232,7 +232,7 @@ Read encryption flag
 **Core logic**:
 
 - **Password submit**: Enter / unlock button → `VerifyAsync` → `LoadWithPassword`.
-- **Auto-probe**: at 6 characters entered, debounce 400ms and try automatically; capped at 64 attempts per run; probe failures do not count, only explicit submit counts.
+- **Submit**: the password is submitted with Enter or the unlock button, full stop. The 13.x auto-probe (typing alone triggered a debounced PBKDF2 attempt that never counted toward the lockout) was removed in 14.0; every explicit submit counts, and the 30-minute lockout budget is enforced uniformly.
 - **Error feedback**: wrong → red flash + shake (`ShakeAndFlashAsync`); on success the content flies out (`PlayExitAnimation`: title moves left -240, input box moves right +240, Windows Hello text moves left, "forgot password" moves down).
 - **5-attempt lockout**: 5 consecutive failures → red countdown breathing (30 minutes, persisted in `lockout.dat`, restored across restarts).
 - **Clear password on window blur** (anti-shoulder-surfing, rule G13).
@@ -298,7 +298,7 @@ Tab 1, manages memo groups and entries.
 |------|---------|---------|
 | Email | address | password / note |
 | Account | account name | password / URL / note |
-| API Key | name | Key / URL / model ID / note |
+| API Key | name | Key / URL / note |
 | Website | URL | account / password / note |
 | Bank Card | card number | cardholder / expiry / CVV / password / note |
 | WiFi | network name | password / note |
@@ -320,7 +320,7 @@ Tab 1, manages memo groups and entries.
 ### 8.4 Interaction rules
 
 - Dialog open: click the transparent scrim to close; clicks inside the dialog do not close it.
-- API Key card: the second line shows the URL; right-click includes "Detect connectivity".
+- API Key card: the second line shows the URL; the card carries a "Detect" button (three-tier connectivity check with history) and, since 14.0, a model-management button (official models fetched on demand, one read-only tier and two single-select tiers, stars instead of delete, custom IDs kept as an escape hatch).
 - Move in / out: `MenuFlyoutSubItem` second-level submenu (group icon + ungrouped).
 - Drag sorting: ghost copy follows the pointer, the real card stays put (stable version, see 10.5).
 - New entry placement: after pinned cards, before the ungrouped card (inserted at the front within the group).
@@ -333,7 +333,7 @@ Tab 2, program & script launcher (formerly path backup): each card shows only it
 
 ### 9.1 Features
 
-- Card: name / single path line (property and note rows are gone); single launch button on the right (circle + triangle, brand blue, danger red when invalid), the whole circle scales to 1.3 on hover; the focus ring appears only during keyboard navigation.
+- Card: name / single path line (property and note rows are gone); single launch button on the right (circle + triangle, brand blue, danger red when invalid), the whole circle scales to 1.3 on hover; no visual focus ring anywhere (system focus visuals are suppressed on custom-styled controls — keyboard operability is unchanged, only the indicator is gone).
 - Runnable marker: no extra icon — cards whose target is a runnable type (EXE/MSI/MSIX/APPX/COM/SCR/CPL/MSC/JAR, BAT/CMD/PS1/VBS/VBE/JS/JSE/WSF/WSH/SH/PY/PYW/AHK/AU3, LNK/URL) use a gold divider line `#FFD700`; ordinary paths keep the neutral divider; folders fall back to neutral; invalid runnable cards keep the gold divider (the red border and red launch icon carry the failure state).
 - Launch semantics: the launch button applies "always admin" and "always use arguments"; the context menu offers "Run as administrator" and "Run with arguments" (hidden when no arguments are saved, inherits always-admin); a missing working directory falls back to the file's directory with a notice; `.lnk` keeps the shortcut's own working directory.
 - Configure dialog: read-only properties (type / full path / size / file count / created·modified / last check) + launch arguments + "always use these arguments" (grayed out and unchecked while arguments are empty; auto-checked once on first input) + working directory (browse / clear, empty = file directory) + "always run as administrator"; folders hide the three launch blocks.
@@ -706,7 +706,7 @@ Data: `TodoCard` / `NoteCard` add `ReminderAt` (due time) + `ReminderSetAt` (set
 
 ## 21. API Three-Tier Detection
 
-Memo-page API Key entries expose a three-tier detection system via right-click. Core logic lives entirely in `Novara.Core/Services/` (pure, unit-testable): `ApiProbeService` (tier 1, original) / `ApiChatClient` (shared chat client) / `ApiDiagnoseService` (tier 2) / `RelayProbeService` (tier 3) / `ProbeDataSetLoader` (probe dataset).
+Memo-page API Key entries expose a three-tier detection system via the card's "Detect" button (menu entries, not the old single right-click action). Core logic lives entirely in `Novara.Core/Services/` (pure, unit-testable): `ApiProbeService` (tier 1, original) / `ApiChatClient` (shared chat client) / `ApiDiagnoseService` (tier 2) / `RelayProbeService` (tier 3) / `ProbeDataSetLoader` (probe dataset).
 
 | Tier | Service | Cost | Purpose |
 |------|---------|------|---------|
@@ -912,8 +912,9 @@ The project follows the [Microsoft C# coding conventions](https://learn.microsof
 | 10.3 | 2026-10-11 | Fix — native save dialogs append the selected file type's default extension, with a final guard before writing, restoring extensions across all 12 export/backup paths (a 10.1–10.2 regression; files exported by those versions are intact and only need the extension added by hand) |
 | novara11 (11.0) | 2026-10-19 | **Hardened** — desktop on .NET 10; v5 database container (Argon2id + self-describing parameters + unlock-free SHA-256 precheck); partition-level incremental sync uploads; ECDSA-signed update manifests (fail-closed); snapshot integrity manifests with GFS-tiered retention; optional in-app auto update check (off by default); 96 dialogs converged on 5 adaptive width tiers; the deep-probe flow split into two dialogs; some 470 defects fixed in multiple codebase-wide review passes |
 | novara11.R1 (11.1) | 2026-10-22 | **Editor hotfix** — HTML image insertion restored (correct `IShellItemArray` + multi-select), multiple images insert in one go, image selection clears on outside/title/Esc, toolbar commands keep focus in the editor; no data, runtime or protocol changes |
-| novara13 (13.0) | 2026-11-20 | **Novara Space and time capsules** — a separate password-protected encrypted store under `%LocalAppData%\Novara\seal` (own Argon2id-wrapped key, AES-256-GCM containers, independent lockout, local-only; excluded from search, sync, MCP, snapshots and the recycle bin); time capsules from one minute to forty years with rollback detection; `.novabundle` export/import; 16 MCP tools (`restore_item`, `get_auth_status`); eight-page first-run guide; welcome sand-shatter with 100,072 particles; reliability pass across backups, sync, the space and the web reader |
 | novara12 (12.0) | 2026-10-28 | **Interaction rework ("mind and hand in concert")** — card folding capsules on the memo and plan pages (a 750 ms long-press separates title clicks from drags); display modes with follow memory, where manual folds persist across restarts and roam via encrypted sync as optional fields; live file/folder property lines on the path page (stall watchdog, three workers, hover details, open-file button); on-card API detection button; persistent "n todos · m done" progress on every todo card; press-continuity motion overhaul; plan-page drag computed from a layout cache |
+| novara13 (13.0) | 2026-11-20 | **Novara Space and time capsules** — a separate password-protected encrypted store under `%LocalAppData%\Novara\seal` (own Argon2id-wrapped key, AES-256-GCM containers, independent lockout, local-only; excluded from search, sync, MCP, snapshots and the recycle bin); time capsules from one minute to forty years with rollback detection; `.novabundle` export/import; 16 MCP tools (`restore_item`, `get_auth_status`); eight-page first-run guide; welcome sand-shatter with 100,072 particles; reliability pass across backups, sync, the space and the web reader |
+| novara14 (14.0) | 2026-12-08 | **The launcher update ("no tool too small to perfect")** — the file page becomes a program and script launcher (single launch button, gold divider for runnable types, launch config: arguments / working directory / always-admin, right-click run variants, error-classified toasts); API key tools reworked (model ID retired from the form, on-demand official model list with read-only and single-select tiers, stars instead of delete, custom IDs kept); probe dataset v3 with numeric expected values and user-dataset precedence; the lock screen's 13.x auto-probe removed (Enter-only submit, uniform 30-minute lockout); the installer kills all four processes right before file copy |
 
 ---
 

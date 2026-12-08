@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="images/English-WelcomePage-v13.png" alt="Novara welcome page" width="720" />
+  <img src="images/English-WelcomePage-v14.png" alt="Novara welcome page" width="720" />
 </p>
 
 ---
@@ -50,7 +50,7 @@ GCM adds **authenticated encryption**: any tampering with the encrypted file is 
 Security is reinforced by a **30-minute lockout after 5 consecutive failed attempts** — the counter and lock state persist across restarts and use a monotonic clock to resist system-time rollback. Since 5.0, you can also unlock with **Windows Hello** (biometrics / PIN). And since 5.1 the vault can lock itself: on demand (**Ctrl+Shift+L**), after an idle timeout of your choosing, or whenever Windows locks its session. The lock screen follows your system theme, covers the entire window, and clears its input automatically when the window loses focus.
 
 <p align="center">
-  <img src="images/English-UnlockPage-v13.png" alt="Privacy lock screen" width="420" />
+  <img src="images/English-UnlockPage-v14.png" alt="Privacy lock screen" width="420" />
 </p>
 
 ## Memo Manager
@@ -61,7 +61,7 @@ Eight built-in entry types cover the majority of use cases:
 
 - **Email** — address + password
 - **Account** — account name + password
-- **API Key** — key + endpoint URL + model ID
+- **API Key** — key + endpoint URL; the model list is maintained from the card's model-management button (official models fetched on demand, plus custom IDs)
 - **Website** — name + URL
 - **Bank Card** — card details
 - **WiFi** — network credentials
@@ -73,7 +73,7 @@ Starred and pinned entries are lifted to the top, and every card displays its ke
 Email, account, website, and WiFi entries also accept a **TOTP secret** (paste an `otpauth://` URI or a Base32 key): the card then shows a live 6-digit code with remaining seconds, a countdown bar, and one-click copy — a proper two-factor companion without a phone.
 
 <p align="center">
-  <img src="images/English-MemoPage-v13.png" alt="Memo manager" width="720" />
+  <img src="images/English-MemoPage-v14.png" alt="Memo manager" width="720" />
 </p>
 
 ### API Key Management & Detection
@@ -96,7 +96,7 @@ The relay probe is Novara's standout feature for the API-relay era: it sends ran
 
 The former path backup page is now a launcher for programs and scripts: keep a BAT, CMD, PS1 or EXE off your desktop and still start it in one click. Each card keeps its name, full path and a single launch button, and can store a launch configuration — arguments, working directory, and always-run-as-administrator.
 
-Path probing now serves as a **pre-launch health check**: a **green border** means the target exists, a **red border** means it is missing or inaccessible. Checks run on create/edit, on a 30-minute timer, on startup, on a full scan from the empty area, or via right-click on an individual card.
+Path probing now serves as a **pre-launch health check**: a **red border** means the target is missing or inaccessible; a healthy card shows the theme's brand-blue border. Checks run on create/edit, on a 30-minute timer, on startup, on a full scan from the empty area, or via right-click on an individual card.
 
 Cards whose target is a runnable type (EXE/MSI/MSIX/APPX/COM/SCR/CPL/MSC/JAR, BAT/CMD/PS1/VBS/VBE/JS/JSE/WSF/WSH/SH/PY/PYW/AHK/AU3, LNK/URL) mark themselves with a **gold divider line**; ordinary paths keep the neutral divider. A missing runnable target keeps its gold divider — the red border and red launch icon already tell you the target is gone, while the divider answers "is this a launchable entry?".
 
@@ -105,7 +105,7 @@ Right-click any card for **Run as administrator**, **Run with arguments** (hidde
 Why not a memo entry type? Memos store data; this page performs actions. Keeping launching on its own page keeps the keyboard and safety semantics of a launcher separate from text records.
 
 <p align="center">
-  <img src="images/English-FilePage-v13.png" alt="Program and script launcher" width="720" />
+  <img src="images/English-FilePage-v14.png" alt="Program and script launcher" width="720" />
 </p>
 
 ## Task Dashboard
@@ -285,7 +285,7 @@ Light, Dark, and Follow System themes with a unified brand-button system (primar
 ## Settings, Tools & Data Overview
 
 - **Settings** — every switch in one place: themes (dark, light, paper), the animation toggle, autostart, the privacy lock with Windows Hello and auto-lock, MCP permissions, and the in-app update checker
-- **Tools** — the API connectivity tests for memo entries, with a relay probe and per-endpoint diagnostics, plus the data-overview health card
+- **Tools** — the data-overview health card, MCP, sync, snapshots, backup and archive tools
 - **Data overview** — encryption status, latest backup, snapshot count, file integrity, and orphan references at a glance
 
 <p align="center">
