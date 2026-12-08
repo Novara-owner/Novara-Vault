@@ -7,6 +7,11 @@ public static class SyncCredentialVault
 {
     private const string FileName = "sync-credentials.dat";
 
+
+
+
+    private static readonly object Gate = new();
+
     private static string VaultPath => Path.Combine(
         Path.GetDirectoryName(NovaraStore.DefaultFilePath)!, FileName);
 
@@ -66,10 +71,13 @@ public static class SyncCredentialVault
     public static bool Store(string spaceId, string token)
     {
         if (string.IsNullOrEmpty(spaceId) || string.IsNullOrEmpty(token)) return false;
-        var map = Load(out var readFailed);
-        if (readFailed) return false;
-        map[SlotFor(spaceId)] = token;
-        return Save(map);
+        lock (Gate)
+        {
+            var map = Load(out var readFailed);
+            if (readFailed) return false;
+            map[SlotFor(spaceId)] = token;
+            return Save(map);
+        }
     }
 
 
@@ -101,12 +109,25 @@ public static class SyncCredentialVault
     public static bool Clear(string spaceId)
     {
         if (string.IsNullOrEmpty(spaceId)) return false;
-        var map = Load(out var readFailed);
-        if (readFailed)
+        lock (Gate)
         {
-            try { File.Delete(VaultPath); return true; }
-            catch { return false; }
+            var map = Load(out var readFailed);
+            if (readFailed)
+            {
+
+
+
+                try
+                {
+                    var dir = Path.GetDirectoryName(VaultPath)!;
+                    var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff",
+                        System.Globalization.CultureInfo.InvariantCulture);
+                    File.Move(VaultPath, Path.Combine(dir, "sync-credentials.bad-" + stamp));
+                }
+                catch {  }
+                return false;
+            }
+            return !map.Remove(SlotFor(spaceId)) || Save(map);
         }
-        return !map.Remove(SlotFor(spaceId)) || Save(map);
     }
 }

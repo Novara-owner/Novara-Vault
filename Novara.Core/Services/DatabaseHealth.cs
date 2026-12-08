@@ -67,9 +67,14 @@ public static class DatabaseHealth
                 var v5h = new byte[NovaraStore.HeaderSizeV5];
                 fs.Position = 0;
                 fs.ReadExactly(v5h);
+
+
+                if (flag == NovaraStore.FlagPlain)
+                    for (int i = 6; i <= 14; i++) if (v5h[i] != 0) return DataFileIntegrity.Failed;
                 var v5Stored = v5h.AsSpan(31, 32).ToArray();
 
-                if (flag == NovaraStore.FlagEncrypted && fs.Length < NovaraStore.HeaderSizeV5 + 12 + 16) return DataFileIntegrity.Failed;
+
+                if (flag == NovaraStore.FlagEncrypted && fs.Length < NovaraStore.HeaderSizeV5 + 12 + 16 + 1) return DataFileIntegrity.Failed;
                 fs.Position = NovaraStore.HeaderSizeV5;
                 if (!SHA256.HashData(fs).AsSpan().SequenceEqual(v5Stored)) return DataFileIntegrity.Failed;
                 return flag == NovaraStore.FlagEncrypted ? DataFileIntegrity.EncryptedStructured : DataFileIntegrity.DigestVerified;
@@ -84,7 +89,8 @@ public static class DatabaseHealth
                 var isGcm = ver == NovaraStore.FileVersionCurrent || ver == NovaraStore.FileVersionKdfHardened;
 
 
-                var minBody = isGcm ? 12 + 16 + 1 : 16;
+
+                var minBody = isGcm ? 12 + 16 + 1 : 32;
                 return fs.Length >= NovaraStore.HeaderSize + minBody
                     ? DataFileIntegrity.EncryptedStructured
                     : DataFileIntegrity.Failed;

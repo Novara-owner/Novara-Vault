@@ -120,7 +120,7 @@ public sealed class SqliteSpaceStore : ISpaceStore
         if (!BlobLayout.IsSafeId(spaceId)) return null;
 
 
-        return Guarded<SpaceRecord?>(() =>
+        var space = Guarded<SpaceRecord?>(() =>
         {
             using var cn = Open();
             using var cmd = cn.CreateCommand();
@@ -130,6 +130,9 @@ public sealed class SqliteSpaceStore : ISpaceStore
             using var reader = cmd.ExecuteReader();
             return reader.Read() ? ReadSpace(reader) : null;
         });
+
+
+        return space is not null && string.Equals(space.SpaceId, spaceId, StringComparison.Ordinal) ? space : null;
     }
 
 
@@ -265,32 +268,21 @@ public sealed class SqliteSpaceStore : ISpaceStore
         using var tx = Guarded(() => cn.BeginTransaction());
         try
         {
-            var space = ReadSpaceRow(cn, tx, spaceId)
+
+
+
+            if (!SpaceRowExists(cn, tx, spaceId))
+                throw new SpaceGoneException($"space no longer exists: {spaceId}");
+
+
+
+            var space = Guarded(() => ReadSpaceRow(cn, tx, spaceId))
                         ?? throw new SpaceGoneException($"space no longer exists: {spaceId}");
             mutate(space);
 
-            using var cmd = cn.CreateCommand();
-            cmd.Transaction = tx;
-            cmd.CommandText = """
-                UPDATE spaces SET
-                    name = $name, updated_at = $updated, current_version = $version,
-                    keywrap_version = $kwv, keywrap_blob = $kwb, enroll_hash = $enroll,
-                    read_token_hash = $read, quota_bytes = $quota, max_versions = $max,
-                    container_generation = $gen
-                WHERE space_id = $id;
-                """;
-            cmd.Parameters.AddWithValue("$id", space.SpaceId);
-            cmd.Parameters.AddWithValue("$name", space.Name);
-            cmd.Parameters.AddWithValue("$updated", FormatTime(space.UpdatedAt));
-            cmd.Parameters.AddWithValue("$version", space.CurrentVersion);
-            cmd.Parameters.AddWithValue("$kwv", space.KeyWrapVersion);
-            cmd.Parameters.AddWithValue("$kwb", space.KeyWrapJson);
-            cmd.Parameters.AddWithValue("$enroll", space.EnrollmentHash);
-            cmd.Parameters.AddWithValue("$read", space.ReadTokenHash);
-            cmd.Parameters.AddWithValue("$quota", space.QuotaBytes);
-            cmd.Parameters.AddWithValue("$max", space.MaxVersions);
-            cmd.Parameters.AddWithValue("$gen", space.ContainerGeneration);
-            cmd.ExecuteNonQuery();
+
+            if (WriteSpaceRow(cn, tx, space) != 1)
+                throw new SpaceGoneException($"space no longer exists: {space.SpaceId}");
             tx.Commit();
         }
         catch (SpaceStoreException)
@@ -303,6 +295,77 @@ public sealed class SqliteSpaceStore : ISpaceStore
             tx.Rollback();
             throw new SpaceStoreException("failed to update the space", e);
         }
+    }
+
+
+
+
+
+
+    public void SaveVersionsAndUpdateSpace(string spaceId, IReadOnlyList<VersionRecord> versions,
+        Action<SpaceRecord> mutate, bool requireExisting = true)
+    {
+        ArgumentNullException.ThrowIfNull(versions);
+        ArgumentNullException.ThrowIfNull(mutate);
+        RequireSafeId(spaceId);
+
+        using var cn = Open();
+        using var tx = Guarded(() => cn.BeginTransaction());
+        try
+        {
+
+            if (requireExisting && !SpaceRowExists(cn, tx, spaceId))
+                throw new SpaceGoneException($"space no longer exists: {spaceId}");
+
+            ReplaceVersions(cn, tx, spaceId, versions);
+
+
+
+            var space = Guarded(() => ReadSpaceRow(cn, tx, spaceId))
+                        ?? throw new SpaceGoneException($"space no longer exists: {spaceId}");
+            mutate(space);
+            if (WriteSpaceRow(cn, tx, space) != 1)
+                throw new SpaceGoneException($"space no longer exists: {space.SpaceId}");
+
+            tx.Commit();
+        }
+        catch (SpaceStoreException)
+        {
+            tx.Rollback();
+            throw;
+        }
+        catch (SqliteException e)
+        {
+            tx.Rollback();
+            throw new SpaceStoreException("failed to persist the push", e);
+        }
+    }
+
+
+    private static int WriteSpaceRow(SqliteConnection cn, SqliteTransaction tx, SpaceRecord space)
+    {
+        using var cmd = cn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            UPDATE spaces SET
+                name = $name, updated_at = $updated, current_version = $version,
+                keywrap_version = $kwv, keywrap_blob = $kwb, enroll_hash = $enroll,
+                read_token_hash = $read, quota_bytes = $quota, max_versions = $max,
+                container_generation = $gen
+            WHERE space_id = $id;
+            """;
+        cmd.Parameters.AddWithValue("$id", space.SpaceId);
+        cmd.Parameters.AddWithValue("$name", space.Name);
+        cmd.Parameters.AddWithValue("$updated", FormatTime(space.UpdatedAt));
+        cmd.Parameters.AddWithValue("$version", space.CurrentVersion);
+        cmd.Parameters.AddWithValue("$kwv", space.KeyWrapVersion);
+        cmd.Parameters.AddWithValue("$kwb", space.KeyWrapJson);
+        cmd.Parameters.AddWithValue("$enroll", space.EnrollmentHash);
+        cmd.Parameters.AddWithValue("$read", space.ReadTokenHash);
+        cmd.Parameters.AddWithValue("$quota", space.QuotaBytes);
+        cmd.Parameters.AddWithValue("$max", space.MaxVersions);
+        cmd.Parameters.AddWithValue("$gen", space.ContainerGeneration);
+        return cmd.ExecuteNonQuery();
     }
 
     private static SpaceRecord? ReadSpaceRow(SqliteConnection cn, SqliteTransaction tx, string spaceId)
@@ -414,7 +477,10 @@ public sealed class SqliteSpaceStore : ISpaceStore
         cmd.Parameters.AddWithValue("$seen", FormatTime(lastSeenAt));
         cmd.Parameters.AddWithValue("$space", spaceId);
         cmd.Parameters.AddWithValue("$id", deviceId);
-        Guarded(cmd.ExecuteNonQuery);
+
+        var affected = Guarded(() => cmd.ExecuteNonQuery());
+        if (affected != 1)
+            throw new SpaceGoneException($"device no longer exists: {spaceId}/{deviceId}");
     }
 
 
@@ -470,42 +536,51 @@ public sealed class SqliteSpaceStore : ISpaceStore
             if (requireExisting && !SpaceRowExists(cn, tx, spaceId))
                 throw new SpaceGoneException($"space no longer exists: {spaceId}");
 
-            using (var delete = cn.CreateCommand())
-            {
-                delete.Transaction = tx;
-                delete.CommandText = "DELETE FROM versions WHERE space_id = $id;";
-                delete.Parameters.AddWithValue("$id", spaceId);
-                delete.ExecuteNonQuery();
-            }
-
-            foreach (var version in versions.OrderBy(v => v.Version))
-            {
-                using var insert = cn.CreateCommand();
-                insert.Transaction = tx;
-                insert.CommandText = """
-                    INSERT INTO versions (space_id, version, created_at, device_id, sha256, size,
-                                          is_conflict, conflict_of, retained, chunk_ids)
-                    VALUES ($space, $version, $created, $device, $sha, $size, $conflict, $of, $retained, $chunks);
-                    """;
-                insert.Parameters.AddWithValue("$space", spaceId);
-                insert.Parameters.AddWithValue("$version", version.Version);
-                insert.Parameters.AddWithValue("$created", FormatTime(version.CreatedAt));
-                insert.Parameters.AddWithValue("$device", version.DeviceId);
-                insert.Parameters.AddWithValue("$sha", version.Sha256);
-                insert.Parameters.AddWithValue("$size", version.Size);
-                insert.Parameters.AddWithValue("$conflict", version.IsConflict ? 1 : 0);
-                insert.Parameters.AddWithValue("$of", version.ConflictOf);
-                insert.Parameters.AddWithValue("$retained", version.Retained ? 1 : 0);
-                insert.Parameters.AddWithValue("$chunks", System.Text.Json.JsonSerializer.Serialize(version.ChunkIds));
-                insert.ExecuteNonQuery();
-            }
-
+            ReplaceVersions(cn, tx, spaceId, versions);
             tx.Commit();
         }
         catch (SqliteException e)
         {
             tx.Rollback();
             throw new SpaceStoreException("failed to persist versions", e);
+        }
+    }
+
+
+
+
+
+    private static void ReplaceVersions(SqliteConnection cn, SqliteTransaction tx, string spaceId,
+        IReadOnlyList<VersionRecord> versions)
+    {
+        using (var delete = cn.CreateCommand())
+        {
+            delete.Transaction = tx;
+            delete.CommandText = "DELETE FROM versions WHERE space_id = $id;";
+            delete.Parameters.AddWithValue("$id", spaceId);
+            delete.ExecuteNonQuery();
+        }
+
+        foreach (var version in versions.OrderBy(v => v.Version))
+        {
+            using var insert = cn.CreateCommand();
+            insert.Transaction = tx;
+            insert.CommandText = """
+                INSERT INTO versions (space_id, version, created_at, device_id, sha256, size,
+                                      is_conflict, conflict_of, retained, chunk_ids)
+                VALUES ($space, $version, $created, $device, $sha, $size, $conflict, $of, $retained, $chunks);
+                """;
+            insert.Parameters.AddWithValue("$space", spaceId);
+            insert.Parameters.AddWithValue("$version", version.Version);
+            insert.Parameters.AddWithValue("$created", FormatTime(version.CreatedAt));
+            insert.Parameters.AddWithValue("$device", version.DeviceId);
+            insert.Parameters.AddWithValue("$sha", version.Sha256);
+            insert.Parameters.AddWithValue("$size", version.Size);
+            insert.Parameters.AddWithValue("$conflict", version.IsConflict ? 1 : 0);
+            insert.Parameters.AddWithValue("$of", version.ConflictOf);
+            insert.Parameters.AddWithValue("$retained", version.Retained ? 1 : 0);
+            insert.Parameters.AddWithValue("$chunks", System.Text.Json.JsonSerializer.Serialize(version.ChunkIds));
+            insert.ExecuteNonQuery();
         }
     }
 
@@ -540,7 +615,21 @@ public sealed class SqliteSpaceStore : ISpaceStore
         if (!BlobLayout.IsSafeId(spaceId)) return null;
 
         var path = BlobLayout.BlobPath(_root, spaceId, version);
-        return File.Exists(path) ? File.ReadAllBytes(path) : null;
+        if (!File.Exists(path)) return null;
+        try
+        {
+
+
+
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            return buffer.ToArray();
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
     }
 
     public void DeleteBlob(string spaceId, VersionRecord version)
@@ -696,7 +785,13 @@ public sealed class SqliteSpaceStore : ISpaceStore
 
 
     public void WriteChunk(string spaceId, string chunkId, byte[] data)
-        => BlobLayout.WriteChunk(_root, BlobLayout.IsSafeId(spaceId) ? spaceId : throw new ArgumentException("space id is not valid", nameof(spaceId)), chunkId.ToLowerInvariant(), data);
+    {
+        RequireSafeId(spaceId);
+
+
+        if (!BlobLayout.IsSafeChunkId(chunkId)) throw new SpaceStoreException("chunk id is not valid");
+        BlobLayout.WriteChunk(_root, spaceId, chunkId.ToLowerInvariant(), data);
+    }
 
     public byte[]? ReadChunk(string spaceId, string chunkId)
         => BlobLayout.IsSafeId(spaceId) && BlobLayout.IsSafeChunkId(chunkId)

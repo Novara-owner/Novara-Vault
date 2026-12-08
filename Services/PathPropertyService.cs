@@ -232,6 +232,14 @@ public static class PathPropertyService
             {
                 _queue.Remove(staleKey);
                 _cache.Remove(staleKey);
+
+
+
+                if (_inFlight.TryGetValue(staleKey, out var staleCts))
+                {
+                    _inFlight.Remove(staleKey);
+                    try { staleCts.Cancel(); } catch { }
+                }
             }
 
 
@@ -365,18 +373,21 @@ public static class PathPropertyService
 
             string path;
             Entry entry;
+            CancellationTokenSource cts;
             lock (Gate)
             {
                 if (!_cache.TryGetValue(key, out entry!)) continue;
                 path = entry.Path;
                 if (_inFlight.ContainsKey(key)) continue;
                 entry.Scanning = true;
-                _inFlight[key] = new CancellationTokenSource();
+
+
+                cts = new CancellationTokenSource();
+                _inFlight[key] = cts;
             }
 
             try
             {
-                var cts = _inFlight[key];
                 var result = PathPropertyReader.Read(path, PathPropertyReader.DefaultTimeout,
                     progress =>
                     {
@@ -387,7 +398,7 @@ public static class PathPropertyService
                             live.LiveBytes = progress.Bytes;
                             live.LiveFiles = progress.Files;
                             live.LiveFolders = progress.Folders;
-                            ids = _targets.Where(kv => kv.Value == key).Select(kv => kv.Key).ToList();
+                            ids = _targets.Where(kv => string.Equals(kv.Value, key, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
                         }
                         foreach (var id in ids)
                             Updated?.Invoke(new PathPropertyUpdate(id, path, PathPropertyPhase.Scanning, null, progress.Bytes, progress.Files, progress.Folders));
@@ -403,7 +414,7 @@ public static class PathPropertyService
                         e2.LiveFiles = result.Files ?? 0;
                         e2.LiveFolders = result.Folders ?? 0;
                     }
-                    doneIds = _targets.Where(kv => kv.Value == key).Select(kv => kv.Key).ToList();
+                    doneIds = _targets.Where(kv => string.Equals(kv.Value, key, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
                 }
                 foreach (var id in doneIds)
                     Updated?.Invoke(new PathPropertyUpdate(id, path, PathPropertyPhase.Completed, result, 0, 0, 0));
@@ -428,7 +439,7 @@ public static class PathPropertyService
                         e4.Last = new PathPropertyResult(PathPropertyState.Error, null, null, null, null, null, false, false, ex.GetType().Name);
                         e4.Scanning = false;
                     }
-                    errIds = _targets.Where(kv => kv.Value == key).Select(kv => kv.Key).ToList();
+                    errIds = _targets.Where(kv => string.Equals(kv.Value, key, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
                     errResult = _cache.TryGetValue(key, out var e6) && e6 is not null ? e6.Last : null;
                 }
                 foreach (var id in errIds)
@@ -438,11 +449,13 @@ public static class PathPropertyService
             {
                 lock (Gate)
                 {
-                    if (_inFlight.TryGetValue(key, out var finished))
-                    {
-                        finished.Dispose();
+
+
+
+                    _inFlight.TryGetValue(key, out var finished);
+                    if (ReferenceEquals(finished, cts))
                         _inFlight.Remove(key);
-                    }
+                    cts.Dispose();
                     if (_cache.TryGetValue(key, out var e5) && e5 is not null) e5.Scanning = _inFlight.ContainsKey(key);
                 }
             }

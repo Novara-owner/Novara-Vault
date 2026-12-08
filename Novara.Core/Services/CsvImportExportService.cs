@@ -16,6 +16,9 @@ public static class CsvImportExportService
     private const string CsvHeader = "Group,Type,Name,URL,Username,Password,Notes";
 
 
+    private const string ModelStarFieldLabel = "模型星标";
+
+
     private static readonly Dictionary<string, (string url, string user, string pass, string required)> TypeMapping = new()
     {
         ["邮箱"] = ("", "邮箱地址", "邮箱密码", "邮箱地址"),
@@ -45,16 +48,28 @@ public static class CsvImportExportService
 
 
 
+
     public static string ExportMemoEntriesToCsv(List<MemoEntry> entries, List<MemoGroup> groups)
+        => ExportMemoEntriesToCsv(entries, groups, out _);
+
+    public static string ExportMemoEntriesToCsv(List<MemoEntry> entries, List<MemoGroup> groups, out int skipped)
     {
-        var groupMap = groups.ToDictionary(g => g.Id, g => g.Name);
+
+
+
+        var groupMap = new Dictionary<Guid, string>();
+        foreach (var g in groups)
+        {
+            if (!groupMap.ContainsKey(g.Id)) groupMap[g.Id] = g.Name;
+        }
         var sb = new StringBuilder();
         sb.AppendLine(CsvHeader);
+        skipped = 0;
 
         foreach (var entry in entries)
         {
             if (entry.IsDeleted) continue;
-            if (!HasRequiredField(entry)) continue;
+            if (!HasRequiredField(entry)) { skipped++; continue; }
 
             var group = entry.GroupId.HasValue && groupMap.TryGetValue(entry.GroupId.Value, out var gname) ? gname : "";
             var (urlLabel, userLabel, passLabel, _) = TypeMapping.GetValueOrDefault(entry.Type, ("", "", "", ""));
@@ -162,6 +177,11 @@ public static class CsvImportExportService
         if (lines.Count < 2) return result;
 
         var header = ParseCsvLine(lines[0]);
+
+
+
+        if (header.Count > 0 && header[0].StartsWith('\uFEFF'))
+            header[0] = header[0].TrimStart('\uFEFF');
 
         result.IsNovaraFormat = header.Any(h => string.Equals(h.Trim(), "Group", StringComparison.OrdinalIgnoreCase))
                              && header.Any(h => string.Equals(h.Trim(), "Type", StringComparison.OrdinalIgnoreCase));
@@ -326,7 +346,7 @@ public static class CsvImportExportService
 
 
 
-        var notesFields = ParseNotesToFields(notes, template.Concat(new[] { "TOTP" }));
+        var notesFields = ParseNotesToFields(notes, template.Concat(new[] { "TOTP", ModelStarFieldLabel }));
         foreach (var f in entry.Fields)
         {
             if (!notesFields.TryGetValue(f.Label, out var v) || string.IsNullOrEmpty(v)) continue;
@@ -340,6 +360,13 @@ public static class CsvImportExportService
         if (notesFields.TryGetValue("TOTP", out var totpSecret) && !string.IsNullOrEmpty(totpSecret)
             && !entry.Fields.Any(f => f.Label == "TOTP"))
             entry.Fields.Add(new EntryField { Label = "TOTP", Value = totpSecret, CanCopy = false });
+
+
+
+
+        if (notesFields.TryGetValue(ModelStarFieldLabel, out var modelStars) && !string.IsNullOrEmpty(modelStars)
+            && !entry.Fields.Any(f => f.Label == ModelStarFieldLabel))
+            entry.Fields.Add(new EntryField { Label = ModelStarFieldLabel, Value = modelStars, CanCopy = false });
 
 
 
@@ -369,6 +396,7 @@ public static class CsvImportExportService
         var map = new Dictionary<string, string>();
         var labelSet = new HashSet<string>(knownLabels, StringComparer.Ordinal);
         if (string.IsNullOrEmpty(notes)) return map;
+        string? lastKey = null;
         foreach (var rawLine in notes.Split('\n'))
         {
             var line = rawLine.TrimEnd('\r').Trim();
@@ -382,15 +410,23 @@ public static class CsvImportExportService
                 if (labelSet.Contains(label))
                 {
                     var value = line[(idx + 1)..].Trim();
-                    if (!string.IsNullOrEmpty(value)) map[label] = value;
+                    if (!string.IsNullOrEmpty(value))
+                    {
+
+
+
+
+                        if (!map.TryAdd(label, value)) map[label] += "\n" + value;
+                        else lastKey = label;
+                        continue;
+                    }
                     continue;
                 }
             }
-            if (map.Count > 0)
+            if (lastKey != null)
             {
 
 
-                var lastKey = map.Keys.Last();
                 map[lastKey] += "\n" + line;
             }
         }

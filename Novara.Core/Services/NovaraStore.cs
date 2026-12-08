@@ -95,6 +95,10 @@ public class NovaraStore
     private readonly string _filePath;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private readonly object _saveLock = new();
+
+
+
+    public static readonly object DataFileLock = new();
     private volatile bool _savePending;
     private volatile bool _saveRunning;
     private volatile bool _loaded;
@@ -243,6 +247,10 @@ public class NovaraStore
     public event Action? Saved;
 
     public event Action<string>? SaveFailed;
+
+
+
+    public string? LastSaveError { get; private set; }
 
     public NovaraStore(string filePath)
     {
@@ -398,6 +406,21 @@ public class NovaraStore
                         byte[] expected = new byte[32];
                         fs.ReadExactly(expected);
                         if (!bodyHash.AsSpan().SequenceEqual(expected)) return -1;
+                    }
+                    else if (flag == FlagPlain)
+                    {
+
+
+
+
+
+                        fs.Position = HeaderSizeV5;
+                        using var shaPlain = System.Security.Cryptography.SHA256.Create();
+                        byte[] plainBodyHash = shaPlain.ComputeHash(fs);
+                        fs.Position = HeaderSizeV5 - 32;
+                        byte[] plainExpected = new byte[32];
+                        fs.ReadExactly(plainExpected);
+                        if (!plainBodyHash.AsSpan().SequenceEqual(plainExpected)) return -1;
                     }
                     return flag == FlagPlain || flag == FlagEncrypted ? flag : -1;
                 default:
@@ -642,7 +665,7 @@ public class NovaraStore
                     ? mem is >= V5MemoryKiBMin and <= V5MemoryKiBMax
                     : mem == 0;
                 if (!iterOk || !memOk)
-                    return Corrupted(Loc.T("Store_Err_Version"));
+                    return Corrupted(string.Format(Loc.T("Store_Err_Version"), ver));
 
 
 
@@ -854,13 +877,16 @@ public class NovaraStore
         if (string.IsNullOrEmpty(newPassword)) return false;
         if (_suppressSave) return false;
 
+        if (_encryptionFlag != FlagEncrypted) return false;
+
         _saveGate.Wait();
         try
         {
             var oldPassword = _password;
+            var oldFlag = _encryptionFlag;
             _password = newPassword;
             _encryptionFlag = FlagEncrypted;
-            if (!SaveSyncCore()) { _password = oldPassword; return false; }
+            if (!SaveSyncCore()) { _password = oldPassword; _encryptionFlag = oldFlag; return false; }
             return true;
         }
         finally { _saveGate.Release(); }
@@ -920,7 +946,12 @@ public class NovaraStore
 
 
 
-            var copy = JsonSerializer.Deserialize<NovaraDatabase>(JsonSerializer.SerializeToUtf8Bytes(Database, JsonOptions), JsonOptions);
+
+
+
+            var stable = StableJson.SerializeToUtf8BytesStable(Database, JsonOptions);
+            if (stable == null) return null;
+            var copy = JsonSerializer.Deserialize<NovaraDatabase>(stable, JsonOptions);
 
 
 
@@ -1068,7 +1099,12 @@ public class NovaraStore
     {
         try
         {
-            var copy = JsonSerializer.Deserialize<NovaraDatabase>(JsonSerializer.SerializeToUtf8Bytes(Database, JsonOptions), JsonOptions);
+
+
+
+            var stable = StableJson.SerializeToUtf8BytesStable(Database, JsonOptions);
+            if (stable == null) return null;
+            var copy = JsonSerializer.Deserialize<NovaraDatabase>(stable, JsonOptions);
             if (copy == null) return null;
             copy.MemoEntries?.RemoveAll(x => x.IsDeleted);
             copy.PathBackupItems?.RemoveAll(x => x.IsDeleted);
@@ -1334,11 +1370,11 @@ public class NovaraStore
 
 
                         if (_suppressSave) break;
-                        if (!WriteSnapshot())
+                        if (!WriteSnapshot(reportFailure: false))
                         {
 
                             Thread.Sleep(60);
-                            if (!WriteSnapshot())
+                            if (!WriteSnapshot(reportFailure: true))
                             {
 
 
@@ -1391,11 +1427,11 @@ public class NovaraStore
 
 
 
-        var ok = WriteSnapshot();
+        var ok = WriteSnapshot(reportFailure: false);
         if (!ok)
         {
             Thread.Sleep(60);
-            ok = WriteSnapshot();
+            ok = WriteSnapshot(reportFailure: true);
         }
         return ok;
     }
@@ -1431,7 +1467,7 @@ public class NovaraStore
 
 
 
-private bool WriteSnapshot()
+private bool WriteSnapshot(bool reportFailure = true)
     {
 
 
@@ -1542,9 +1578,12 @@ private bool WriteSnapshot()
                 }
                 fs.Flush(true);
             }
-            if (File.Exists(_filePath)) File.SetAttributes(_filePath, FileAttributes.Normal);
-            File.Move(tmpPath, _filePath, true);
-            try { File.SetAttributes(_filePath, FileAttributes.Hidden | FileAttributes.ReadOnly); } catch { }
+            lock (DataFileLock)
+            {
+                if (File.Exists(_filePath)) File.SetAttributes(_filePath, FileAttributes.Normal);
+                File.Move(tmpPath, _filePath, true);
+                try { File.SetAttributes(_filePath, FileAttributes.Hidden | FileAttributes.ReadOnly); } catch { }
+            }
             return true;
         }
         catch (Exception ex)
@@ -1553,15 +1592,20 @@ private bool WriteSnapshot()
             try { if (File.Exists(tmpPath)) { File.SetAttributes(tmpPath, FileAttributes.Normal); File.Delete(tmpPath); } } catch { }
 
             try { if (File.Exists(_filePath)) File.SetAttributes(_filePath, FileAttributes.Hidden | FileAttributes.ReadOnly); } catch { }
-            try
-            {
 
-                if (ex is InvalidOperationException)
-                    SaveFailed?.Invoke(Loc.T("Store_Err_KeyMissing"));
-                else
-                    SaveFailed?.Invoke(Loc.T("Store_SaveFail_Detail"));
+
+            if (reportFailure)
+            {
+                LastSaveError = ex.ToString();
+                try
+                {
+                    if (ex is InvalidOperationException)
+                        SaveFailed?.Invoke(Loc.T("Store_Err_KeyMissing"));
+                    else
+                        SaveFailed?.Invoke(Loc.T("Store_SaveFail_Detail"));
+                }
+                catch { }
             }
-            catch { }
             return false;
         }
     }

@@ -334,6 +334,22 @@ public class SyncServerTests : IDisposable
         Assert.Equal(SyncErrorCode.BadRequest, service.PutKeyWrap(store.GetSpace(spaceId)!, SyncJson.SerializeKeyWrap(badIter), 0).Error);
 
         Assert.Equal(SyncErrorCode.BadRequest, service.PutKeyWrap(store.GetSpace(spaceId)!, "{}", 0).Error);
+
+
+
+
+
+        var garbage = SyncKeyWrap.Wrap(spaceKey, "pw");
+        garbage.Salt = "x";
+        garbage.Nonce = "y";
+        garbage.Ct = "z";
+        Assert.Equal(SyncErrorCode.BadRequest, service.PutKeyWrap(store.GetSpace(spaceId)!, SyncJson.SerializeKeyWrap(garbage), 0).Error);
+        Assert.Equal(SyncErrorCode.NotFound, service.GetKeyWrap(store.GetSpace(spaceId)!).Error);
+
+
+        var shortSalt = SyncKeyWrap.Wrap(spaceKey, "pw");
+        shortSalt.Salt = Convert.ToBase64String(new byte[3]);
+        Assert.Equal(SyncErrorCode.BadRequest, service.PutKeyWrap(store.GetSpace(spaceId)!, SyncJson.SerializeKeyWrap(shortSalt), 0).Error);
     }
 
 
@@ -827,6 +843,43 @@ public class SyncServerTests : IDisposable
             Assert.Equal(SyncErrorCode.Forbidden, service.RegisterDevice(spaceId, "wrong-secret", "pc").Error);
 
         Assert.Equal(SyncErrorCode.RateLimited, service.RegisterDevice(spaceId, "wrong-secret", "pc").Error);
+    }
+
+    [Fact]
+    public void Authenticate_MissingSpace_RecordsFailure_AndEventuallyRateLimits()
+    {
+
+
+        var service = NewService(maxAuthFailures: 3);
+        for (var i = 0; i < 3; i++)
+            Assert.Equal(SyncErrorCode.SpaceNotFound, service.Authenticate("no-such-space", "d", "tok").Error);
+        Assert.Equal(SyncErrorCode.RateLimited, service.Authenticate("no-such-space", "d", "tok").Error);
+    }
+
+    [Fact]
+    public void PutData_RejectsAStructurallyMalformedEnvelope_WithoutAdvancingTheWatermark()
+    {
+
+
+        var (service, store, spaceKey, spaceId, deviceId) = NewPairedServer();
+        var device = store.GetDevice(spaceId, deviceId)!;
+
+        var json = SealedEnvelope(spaceKey, spaceId, deviceId, 0);
+
+        var badSha = SyncEnvelopeCodec.Deserialize(json); badSha.PayloadSha256 = "not-hex";
+        Assert.Equal(SyncErrorCode.BadRequest,
+            service.PutData(store.GetSpace(spaceId)!, device, SyncEnvelopeCodec.Serialize(badSha), 0, false).Error);
+
+        var emptyPayload = SyncEnvelopeCodec.Deserialize(json); emptyPayload.Payload = "";
+        Assert.Equal(SyncErrorCode.BadRequest,
+            service.PutData(store.GetSpace(spaceId)!, device, SyncEnvelopeCodec.Serialize(emptyPayload), 0, false).Error);
+
+        var badTs = SyncEnvelopeCodec.Deserialize(json); badTs.Ts = "not-a-timestamp";
+        Assert.Equal(SyncErrorCode.BadRequest,
+            service.PutData(store.GetSpace(spaceId)!, device, SyncEnvelopeCodec.Serialize(badTs), 0, false).Error);
+
+
+        Assert.Equal(0, store.GetSpace(spaceId)!.CurrentVersion);
     }
 
 

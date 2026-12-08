@@ -112,18 +112,30 @@ public partial class App : Application
                     PendingAddPath = args[i + 1].Trim();
                     i++;
                     break;
+                case "--add-path":
+                    CrashLogger.LogNote("LaunchArgs", "--add-path missing value"); break;
                 case "--import-md" when i + 1 < args.Length:
                     LaunchedFromContextMenu = true;
                     PendingImportMd = args[i + 1].Trim();
                     i++;
                     break;
+                case "--import-md":
+                    CrashLogger.LogNote("LaunchArgs", "--import-md missing value"); break;
                 case "--mcp-background":
                     McpBackground = true;
                     break;
                 case "--reminder" when i + 1 < args.Length:
                     if (Guid.TryParse(args[i + 1].Trim(), out var rid))
                         PendingReminderId = rid;
+                    else
+                        CrashLogger.LogNote("LaunchArgs", $"--reminder bad guid: {args[i + 1].Trim()}");
                     i++;
+                    break;
+                case "--reminder":
+                    CrashLogger.LogNote("LaunchArgs", "--reminder missing id"); break;
+                default:
+
+                    if (!args[i].StartsWith("/")) CrashLogger.LogNote("LaunchArgs", $"unknown arg: {args[i]}");
                     break;
             }
         }
@@ -205,9 +217,9 @@ public partial class App : Application
         tt.Y = 18;
         var sb = new Storyboard();
         int delay = index * Services.Motion.Stagger;
-        var fadeIn = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(260), BeginTime = TimeSpan.FromMilliseconds(delay), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        var fadeIn = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(Services.Motion.EntranceFadeMs), BeginTime = TimeSpan.FromMilliseconds(delay), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
         Storyboard.SetTarget(fadeIn, fe); Storyboard.SetTargetProperty(fadeIn, "Opacity"); sb.Children.Add(fadeIn);
-        sb.Children.Add(Services.Motion.Eased(0, 300, Services.Motion.Decelerate, tt, "Y", delay));
+        sb.Children.Add(Services.Motion.Eased(0, Services.Motion.EntranceMoveMs, Services.Motion.Decelerate, tt, "Y", delay));
         _entranceBoards.Remove(fe); _entranceBoards.Add(fe, sb);
         sb.Begin();
     }
@@ -447,6 +459,31 @@ public partial class App : Application
 
 
 
+    public static void ShowContextMenuDeferred(FrameworkElement target, Point position, Func<MenuFlyout> build)
+    {
+        target.DispatcherQueue.TryEnqueue(() =>
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var menu = build();
+                menu.ShowAt(target, position);
+            }
+            catch (Exception ex)
+            {
+                CrashLogger.LogNote("MenuShow", ex.Message);
+            }
+            finally
+            {
+                if (watch.ElapsedMilliseconds > 120)
+                    CrashLogger.LogPerf("MenuSlowShow", $"{watch.ElapsedMilliseconds}ms");
+            }
+        });
+    }
+
+
+
+
 
 
     public static string GetString(string key)
@@ -576,6 +613,11 @@ public partial class App : Application
 
     public static bool IsAnimationsEnabled => Store is { IsLoaded: true } ? Store.Database.AppSettings.AnimationsEnabled : true;
 
+
+
+
+    public static bool IsHoverLiftEnabled => Store is { IsLoaded: true } ? Store.Database.AppSettings.HoverLiftEnabled : true;
+
     public static SolidColorBrush GetBrush(string key)
     {
         string dictKey = CurrentTheme switch
@@ -694,7 +736,10 @@ public partial class App : Application
                 Services.MdImportRequest.Raise(App.PendingImportMd);
             if (App.PendingReminderId.HasValue)
                 Services.ReminderDueRequest.Raise(App.PendingReminderId.Value);
-            Novara.MainWindow.WakeExistingInstance();
+
+
+            if (!Novara.MainWindow.WakeExistingInstance())
+                CrashLogger.LogNote("SecondInstance", "wake failed: no own window and no listener; exiting");
             Environment.Exit(0);
             return;
         }
@@ -770,6 +815,10 @@ public partial class App : Application
 
     private static void ShowMainWindowFromBackground()
     {
+
+
+
+        McpBackground = false;
         if (MainWindow == null)
         {
             MainWindow = new MainWindow();

@@ -432,14 +432,18 @@ public sealed partial class PlanPage : Page
         UpdateEmptyHint();
     }
 
-    private void RootGrid_ContextRequested(UIElement s, ContextRequestedEventArgs a) { var m = BuildEmptyAreaMenu(); if (a.TryGetPosition(s, out var p)) m.ShowAt(s, p); else m.ShowAt(s, new Point(0, 0)); }
+    private void RootGrid_ContextRequested(UIElement s, ContextRequestedEventArgs a)
+    {
+        var pos = a.TryGetPosition(s, out var p) ? p : new Point(0, 0);
+        App.ShowContextMenuDeferred(RootGrid, pos, BuildEmptyAreaMenu);
+    }
     private MenuFlyout BuildEmptyAreaMenu()
     {
         var m = new MenuFlyout { MenuFlyoutPresenterStyle = (Style)Application.Current.Resources["GlassMenuFlyoutPresenterStyle"] };
         var t = new MenuFlyoutItem { Style = (Style)Application.Current.Resources["GlassMenuFlyoutItemStyle"], Text = App.GetString("Menu_New_Todo"), Icon = new PathIcon { Data = MakeGroup(IconData.Todo), Foreground = App.GetBrush("IconForegroundBrush") } }; t.Click += (_, _) => ShowNewItemDialog(App.GetString("Plan_Todo_NewTitle"));
         var n = new MenuFlyoutItem { Style = (Style)Application.Current.Resources["GlassMenuFlyoutItemStyle"], Text = App.GetString("Menu_New_Note"), Icon = new PathIcon { Data = MakeGroup(IconData.Note), Foreground = App.GetBrush("IconForegroundBrush") } }; n.Click += (_, _) => ShowNewNoteDialog();
         var r = new MenuFlyoutItem { Style = (Style)Application.Current.Resources["GlassMenuFlyoutItemStyle"], Text = App.GetString("Menu_AddReminder"), Icon = new PathIcon { Data = App.CreateGeometry(IconData.Reminder), Foreground = App.GetBrush("IconForegroundBrush") } }; r.Click += (_, _) => ShowNewReminderDialog();
-        var closeAll = new MenuFlyoutItem { Style = (Style)Application.Current.Resources["GlassMenuFlyoutItemStyle"], Text = App.GetString("Menu_CloseAllDesktop"), Icon = new PathIcon { Data = App.CreateGeometry(IconData.CancelDesktop), Foreground = App.GetBrush("IconForegroundBrush") } }; closeAll.Click += (_, _) => { Services.StickySync.ClearAllNotes(); App.ShowToast(App.GetString("Common_Toast_Recalled")); };
+        var closeAll = new MenuFlyoutItem { Style = (Style)Application.Current.Resources["GlassMenuFlyoutItemStyle"], Text = App.GetString("Menu_CloseAllDesktop"), Icon = new PathIcon { Data = App.CreateGeometry(IconData.CancelDesktop), Foreground = App.GetBrush("IconForegroundBrush") } }; closeAll.Click += (_, _) => { bool ok = Services.StickySync.ClearAllNotes(); App.ShowToast(App.GetString(ok ? "Common_Toast_Recalled" : "Common_Toast_Failed")); };
         m.Items.Add(t); m.Items.Add(n); m.Items.Add(r);
         m.Items.Add(new MenuFlyoutSeparator());
         m.Items.Add(closeAll);
@@ -455,6 +459,7 @@ public sealed partial class PlanPage : Page
     private int _newTodoHideGen;
     private int _newNoteHideGen;
     private int _deleteConfirmHideGen;
+    private int _reminderHideGen;
 
 
     private void ReclampVisibleDialogs()
@@ -497,6 +502,7 @@ public sealed partial class PlanPage : Page
 
     private void ShowReminderDialogCore()
     {
+        _reminderHideGen++;
         _confirming = false;
         UpdateReminderConfirmState();
         ReminderDialogTransform.ScaleX = 0.94; ReminderDialogTransform.ScaleY = 0.94; ReminderDialogTransform.TranslateY = 24;
@@ -513,16 +519,19 @@ public sealed partial class PlanPage : Page
 
     private void HideReminderDialog()
     {
+        var hideGen = _reminderHideGen;
         var sb = new Storyboard();
         var so = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(200) };
         Storyboard.SetTarget(so, ReminderScrim); Storyboard.SetTargetProperty(so, "Opacity"); sb.Children.Add(so);
         var d = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(200) };
         Storyboard.SetTarget(d, ReminderDialog); Storyboard.SetTargetProperty(d, "Opacity"); sb.Children.Add(d);
         Motion.AddDialogHideTransform(sb, ReminderDialogTransform);
-        sb.Completed += (_, _) => ReminderOverlay.Visibility = Visibility.Collapsed;
+        sb.Completed += (_, _) => OnReminderHideCompleted(hideGen);
         DialogDepth.VeilHide();
         sb.Begin();
     }
+
+    private void OnReminderHideCompleted(int hideGen) { if (hideGen != _reminderHideGen) return; ReminderOverlay.Visibility = Visibility.Collapsed; }
 
     private void CloseReminderDialog_Click(object s, RoutedEventArgs e) => HideReminderDialog();
     private void ReminderScrim_Tapped(object s, TappedRoutedEventArgs e) { if (ReferenceEquals(e.OriginalSource, ReminderScrim)) HideReminderDialog(); }
@@ -1351,16 +1360,16 @@ private Border BuildTodoCard(string title, string iconKey, string mainText, List
 
 
             if (!_reminderCards.Contains(card) && card.BorderBrush is SolidColorBrush sb) sb.Color = hoverBorderColor;
-            if (App.IsAnimationsEnabled && card.RenderTransform is TranslateTransform t) { var la = new DoubleAnimation { To = -3, Duration = TimeSpan.FromMilliseconds(200), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; var st = new Storyboard(); Storyboard.SetTarget(la, t); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); }
+            if (App.IsAnimationsEnabled && App.IsHoverLiftEnabled && card.RenderTransform is TranslateTransform t) { var la = new DoubleAnimation { To = -3, Duration = TimeSpan.FromMilliseconds(200), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; var st = new Storyboard(); Storyboard.SetTarget(la, t); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); }
         };
         card.PointerExited += (_, _) =>
         {
             if (_dragging) return;
             if (!_reminderCards.Contains(card) && card.BorderBrush is SolidColorBrush sb) sb.Color = baseBorderColor;
-            if (App.IsAnimationsEnabled && card.RenderTransform is TranslateTransform t) { var la = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(300), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; var st = new Storyboard(); Storyboard.SetTarget(la, t); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); }
+            if (App.IsAnimationsEnabled && App.IsHoverLiftEnabled && card.RenderTransform is TranslateTransform t) { var la = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(300), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; var st = new Storyboard(); Storyboard.SetTarget(la, t); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); }
         };
     }
-    private void AttachCardContextMenu(Border c) { c.ContextRequested += (s, e) => { if (ReferenceEquals(_pressArmedCard, c) || (_dragging && ReferenceEquals(_dragCard, c))) { e.Handled = true; return; }  e.Handled = true; var m = BuildCardContextMenu(c); if (e.TryGetPosition(c, out var p)) m.ShowAt(c, p); else m.ShowAt(c, new Point(0, 0)); }; }
+    private void AttachCardContextMenu(Border c) { c.ContextRequested += (s, e) => { if (ReferenceEquals(_pressArmedCard, c) || (_dragging && ReferenceEquals(_dragCard, c))) { e.Handled = true; return; }  e.Handled = true; var pos = e.TryGetPosition(c, out var p) ? p : new Point(0, 0); App.ShowContextMenuDeferred(c, pos, () => BuildCardContextMenu(c));  }; }
 
 
 
@@ -2171,6 +2180,13 @@ PersistOrderAndSave(); };
     }
 
 
+    private void StopReminderRefresh()
+    {
+        _reminderTimer?.Stop();
+        _reminderTimer = null;
+    }
+
+
     internal async void ScrollToMain()
     {
         await Services.SmoothScroller.ScrollToTopAsync(CardScrollViewer);
@@ -2193,7 +2209,7 @@ PersistOrderAndSave(); };
             if (dueCard == null && IsReminderDue(card, notesById, todosById)) { dueCard = card; if (RefreshReminderBorder(card, notesById, todosById)) anyReminder = true; }
             else if (RefreshReminderBorder(card, notesById, todosById)) anyReminder = true;
         }
-        if (anyReminder) StartReminderRefresh();
+        if (anyReminder) StartReminderRefresh(); else StopReminderRefresh();
 
 
 
@@ -2334,6 +2350,11 @@ PersistOrderAndSave(); };
 
 
 
+
+                if (!IsReminderDue(card)) return true;
+
+
+
                 if (ReminderDueOverlay.Visibility == Visibility.Visible || AnyPlanOverlayVisible()) return true;
                 if (!_dueShown.Add(card)) return true;
                 ShowReminderDueDialog(card);
@@ -2471,7 +2492,11 @@ PersistOrderAndSave(); };
     private void TeardownReminderOnDelete(Guid id, DateTime? reminderAt, object entity)
     {
         if (reminderAt == null) return;
-        Services.ReminderScheduler.Teardown(id, reminderAt, entity);
+
+
+        Services.ReminderScheduler.ClearFields(entity);
+        var cancelId = id;
+        System.Threading.Tasks.Task.Run(() => Services.ReminderScheduler.Cancel(cancelId));
         App.Store?.SaveAsync();
     }
 

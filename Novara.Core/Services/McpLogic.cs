@@ -482,7 +482,9 @@ public static class McpLogic
 
 
 
-        bool ownershipChanged = clearGroupId || (groupId.HasValue && (!e.GroupId.HasValue || e.GroupId.Value != groupId.Value));
+
+        bool ownershipChanged = (clearGroupId && e.GroupId.HasValue)
+            || (groupId.HasValue && (!e.GroupId.HasValue || e.GroupId.Value != groupId.Value));
         if (clearGroupId) e.GroupId = null;
         else if (groupId.HasValue) e.GroupId = groupId;
         if (ownershipChanged) { e.IsPinned = false; e.IsStarred = false; }

@@ -313,10 +313,15 @@ public partial class App : Application
 
 
 
-                        int reminderIdx = 0;
+
+
+                        int reminderIdx = 0, noteIdx = 0;
                         foreach (var existing in App.NoteWindows.Values)
+                        {
                             if (existing.IsReminder) reminderIdx = Math.Max(reminderIdx, existing.PositionIndex + 1);
-                        var nw = new StickyNoteWindow(theme, n.Kind == "reminder", n.DueTime) { NoteId = n.Id, PositionIndex = n.Kind == "reminder" ? reminderIdx : idx };
+                            else noteIdx = Math.Max(noteIdx, existing.PositionIndex + 1);
+                        }
+                        var nw = new StickyNoteWindow(theme, n.Kind == "reminder", n.DueTime) { NoteId = n.Id, PositionIndex = n.Kind == "reminder" ? reminderIdx : noteIdx };
                         nw.SetContent(n.Title ?? "", n.Content ?? "", n.DueTime, n.Items, n.Color, n.W, n.H);
                         nw.Activate();
                         nw.HideFromTaskbar();

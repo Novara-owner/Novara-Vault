@@ -111,6 +111,12 @@ public sealed class SyncApiClient : IDisposable
         _timeout = timeout ?? TimeSpan.FromSeconds(30);
         _ownsHttp = httpClient is null;
         _http = httpClient ?? new HttpClient();
+
+
+
+
+
+        if (_ownsHttp) _http.Timeout = Timeout.InfiniteTimeSpan;
     }
 
     public string BaseUrl => _baseUrl;
@@ -400,7 +406,11 @@ public sealed class SyncApiClient : IDisposable
         var body = payload is null ? null : JsonSerializer.Serialize(payload, JsonOptions);
         var (reply, failure) = await ExecuteAsync(method, path, body, authenticated, ct).ConfigureAwait(false);
         if (failure is not null) return failure.To<T>();
-        if (string.IsNullOrWhiteSpace(reply!.Body)) return SyncApiResult<T>.Ok(default!, reply.Status);
+
+
+
+        if (string.IsNullOrWhiteSpace(reply!.Body))
+            return SyncApiResult<T>.Fail(SyncErrorCode.BadRequest, "the sync server returned an empty body", null, reply.Status);
 
         try
         {
@@ -435,17 +445,25 @@ public sealed class SyncApiClient : IDisposable
         if (_capabilities is { } cached) return cached.ContainerV5;
         try
         {
-            var activity = NetworkActivityService.Begin("NetActivity_Kind_Update", _baseUrl + SyncApi.ApiPrefix + SyncApi.CapabilitiesPath);
+            var activity = NetworkActivityService.Begin("NetActivity_Kind_Sync", _baseUrl + SyncApi.ApiPrefix + SyncApi.CapabilitiesPath);
             var ok = false;
             try
             {
+
+
+
+                using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                reqCts.CancelAfter(TimeSpan.FromSeconds(30));
                 using var resp = await _http.GetAsync(_baseUrl + SyncApi.ApiPrefix + SyncApi.CapabilitiesPath,
-                    HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                    HttpCompletionOption.ResponseHeadersRead, reqCts.Token).ConfigureAwait(false);
                 if (resp.IsSuccessStatusCode)
                 {
 
 
-                    using var doc = JsonDocument.Parse(await ApiChatClient.ReadBodyCapped(resp, ct, 64 * 1024).ConfigureAwait(false));
+
+
+
+                    using var doc = JsonDocument.Parse(await ApiChatClient.ReadBodyCapped(resp, reqCts.Token, 64 * 1024).ConfigureAwait(false));
                     var v5 = doc.RootElement.TryGetProperty("containerV5", out var el) && el.ValueKind == JsonValueKind.True;
                     _capabilities = new ServerCapabilities(v5);
                     ok = true;
@@ -465,7 +483,7 @@ public sealed class SyncApiClient : IDisposable
     public async Task<SyncApiResult<bool>> PutChunkAsync(string chunkId, byte[] blob, CancellationToken ct)
     {
         var started = DateTimeOffset.UtcNow;
-        var activity = NetworkActivityService.Begin("NetActivity_Kind_Update", _baseUrl + $"{SyncApi.ApiPrefix}/space/chunks/{chunkId}");
+        var activity = NetworkActivityService.Begin("NetActivity_Kind_Sync", _baseUrl + $"{SyncApi.ApiPrefix}/space/chunks/{chunkId}");
         var ok = false;
         try
         {
@@ -484,16 +502,19 @@ public sealed class SyncApiClient : IDisposable
             timeoutCts.CancelAfter(ComputeDataTimeout(blob.Length));
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
             var status = (int)response.StatusCode;
-
-            var bodyText = await ApiChatClient.ReadBodyCapped(response, ct).ConfigureAwait(false);
             ok = response.IsSuccessStatusCode;
             if (!ok)
             {
+
+
+
+                var bodyText = await ApiChatClient.ReadBodyCapped(response, timeoutCts.Token).ConfigureAwait(false);
                 var failure = ParseError(bodyText, status);
                 return failure.Error is null
                     ? SyncApiResult<bool>.Unreachable(failure.Message)
                     : SyncApiResult<bool>.Fail(failure.Error.Value, failure.Message, failure.CurrentVersion, status);
             }
+
             return SyncApiResult<bool>.Ok(true, status);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -504,6 +525,10 @@ public sealed class SyncApiClient : IDisposable
 
             return SyncApiResult<bool>.Unreachable("the sync session was torn down (locked or unpaired)");
         }
+
+
+        catch (InvalidOperationException)
+        { return SyncApiResult<bool>.Unreachable("the chunk response exceeds the 32 MiB safety limit"); }
         catch (HttpRequestException e)
         { return SyncApiResult<bool>.Unreachable($"the sync server is unreachable: {e.Message}"); }
         finally { NetworkActivityService.End(activity, ok); }
@@ -513,7 +538,7 @@ public sealed class SyncApiClient : IDisposable
     public async Task<SyncApiResult<byte[]>> GetChunkAsync(string chunkId, CancellationToken ct)
     {
         var started = DateTimeOffset.UtcNow;
-        var activity = NetworkActivityService.Begin("NetActivity_Kind_Update", _baseUrl + $"{SyncApi.ApiPrefix}/space/chunks/{chunkId}");
+        var activity = NetworkActivityService.Begin("NetActivity_Kind_Sync", _baseUrl + $"{SyncApi.ApiPrefix}/space/chunks/{chunkId}");
         var ok = false;
         try
         {
@@ -535,7 +560,8 @@ public sealed class SyncApiClient : IDisposable
             if (!ok)
             {
 
-                var bodyText = await ApiChatClient.ReadBodyCapped(response, ct).ConfigureAwait(false);
+
+                var bodyText = await ApiChatClient.ReadBodyCapped(response, timeoutCts.Token).ConfigureAwait(false);
                 var failure = ParseError(bodyText, status);
                 return failure.Error is null
                     ? SyncApiResult<byte[]>.Unreachable(failure.Message)
@@ -543,7 +569,8 @@ public sealed class SyncApiClient : IDisposable
             }
 
 
-            var bytes = await ReadBytesCappedAsync(response.Content, MaxChunkBytes, ct).ConfigureAwait(false);
+
+            var bytes = await ReadBytesCappedAsync(response.Content, MaxChunkBytes, timeoutCts.Token).ConfigureAwait(false);
             return SyncApiResult<byte[]>.Ok(bytes, status);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

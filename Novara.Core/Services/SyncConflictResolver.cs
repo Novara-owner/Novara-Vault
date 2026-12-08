@@ -18,6 +18,12 @@ public sealed record SyncConflictInspection(
     SyncDiffSummary? Diff,
     byte[] RemoteContainer)
 {
+
+
+
+
+    public bool RemoteIsManifest { get; init; }
+
     public static SyncConflictInspection Fail(string message)
         => new(false, message, 0, 0, null, Array.Empty<byte>());
 }
@@ -105,7 +111,10 @@ public static class SyncConflictResolver
         {
             var (diff, message) = await InspectManifestAsync(store, spaceKeyBase64, api, container, ct).ConfigureAwait(false);
             if (diff is null) return SyncConflictInspection.Fail(message);
-            return new SyncConflictInspection(true, "", state.BaseVersion, download.Value!.Version, diff, container);
+            return new SyncConflictInspection(true, "", state.BaseVersion, download.Value!.Version, diff, container)
+            {
+                RemoteIsManifest = true,
+            };
         }
 
         NovaraDatabase remoteDb;

@@ -1,6 +1,7 @@
 using Novara.Services;
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using Xunit;
 
@@ -15,6 +16,9 @@ public class ApiChatClientTests
     [InlineData("https://api.x.com/v1", true)]
     [InlineData("http://localhost:11434", true)]
     [InlineData("https://api.xiaomimimo.com/anthropic", true)]
+    [InlineData("api.openai.com", true)]
+    [InlineData("localhost:11434", true)]
+    [InlineData("//evil.com/v1", false)]
     [InlineData("ftp://api.x.com", false)]
     [InlineData("file:///etc/passwd", false)]
     [InlineData("javascript:alert(1)", false)]
@@ -158,6 +162,177 @@ public class ApiChatClientTests
         Assert.Equal(ApiProbeStatus.NetworkError, result.Status);
         Assert.True(stream.BytesEmitted > 8 * 1024 * 1024, $"应在约 8MB 处熔断，实际只吐出 {stream.BytesEmitted} 字节");
         Assert.True(stream.BytesEmitted < 20 * 1024 * 1024, $"不应撑到字节上限，实际吐出 {stream.BytesEmitted} 字节");
+    }
+
+    [Fact]
+    public void BuildChatRequestBody_OpenAi_SwitchesToMaxCompletionTokens()
+    {
+        var normal = ApiChatClient.BuildChatRequestBody(
+            new ApiChatRequest { Model = "gpt-4o", Prompt = "hi", MaxTokens = 5 }, ApiChatProtocol.OpenAI);
+        Assert.Contains("\"max_tokens\":5", normal);
+        Assert.DoesNotContain("max_completion_tokens", normal);
+
+        var switched = ApiChatClient.BuildChatRequestBody(
+            new ApiChatRequest { Model = "o3-mini", Prompt = "hi", MaxTokens = 5, UseMaxCompletionTokens = true }, ApiChatProtocol.OpenAI);
+        Assert.Contains("\"max_completion_tokens\":5", switched);
+        Assert.DoesNotContain("\"max_tokens\"", switched);
+    }
+
+    [Theory]
+    [InlineData("o1", true)]
+    [InlineData("o1-mini", true)]
+    [InlineData("o3-mini", true)]
+    [InlineData("o4-mini", true)]
+    [InlineData("gpt-5", true)]
+    [InlineData("gpt-5-mini", true)]
+    [InlineData("deepseek-reasoner", true)]
+    [InlineData("qwq-32b", true)]
+    [InlineData("qwen-thinking", true)]
+    [InlineData("gpt-4o", false)]
+    [InlineData("claude-3-5-sonnet", false)]
+    [InlineData("qwen2.5-7b", false)]
+    [InlineData("", false)]
+    public void IsReasoningModel_RecognizesStrongMarkers(string model, bool expected)
+    {
+        Assert.Equal(expected, ApiChatClient.IsReasoningModel(model));
+    }
+
+    [Fact]
+    public void ExtractFinishReason_OpenAiLength_AndOtherProtocolsIgnored()
+    {
+        Assert.Equal("length", ApiChatClient.ExtractFinishReason("""{"choices":[{"finish_reason":"length"}]}""", ApiChatProtocol.OpenAI));
+        Assert.Equal("stop", ApiChatClient.ExtractFinishReason("""{"choices":[{"finish_reason":"stop"}]}""", ApiChatProtocol.OpenAI));
+        Assert.Equal("", ApiChatClient.ExtractFinishReason("""{"choices":[]}""", ApiChatProtocol.OpenAI));
+        Assert.Equal("", ApiChatClient.ExtractFinishReason("""{"stop_reason":"max_tokens"}""", ApiChatProtocol.Anthropic));
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task ChatAsync_MaxTokensRejected_RetriesOnceWithMaxCompletionTokens()
+    {
+        var bodies = new System.Collections.Generic.List<string>();
+        var handler = new RecordingHandler((_, body) =>
+        {
+            bodies.Add(body);
+            if (bodies.Count == 1)
+                return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent("{\"error\":{\"message\":\"Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.\"}}", Encoding.UTF8, "application/json")
+                };
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"model\":\"o3-mini\",\"choices\":[{\"message\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}", Encoding.UTF8, "application/json")
+            };
+        });
+
+        var result = await ApiChatClient.ChatAsync("https://api.example.com", "sk-test-key-1234567890",
+            new ApiChatRequest { Model = "o3-mini", Prompt = "hi", MaxTokens = 16 }, default, handler);
+
+        Assert.True(result.Ok);
+        Assert.Equal("stop", result.FinishReason);
+        Assert.Equal(2, handler.Calls);
+        Assert.Contains("\"max_tokens\":16", bodies[0]);
+        Assert.Contains("\"max_completion_tokens\":16", bodies[1]);
+        Assert.DoesNotContain("\"max_tokens\"", bodies[1]);
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task ChatAsync_MaxTokensRejectedForever_RetriesOnlyOnce()
+    {
+        var handler = new RecordingHandler((_, _) => new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent("{\"error\":{\"message\":\"max_tokens is not supported\"}}", Encoding.UTF8, "application/json")
+        });
+
+        var result = await ApiChatClient.ChatAsync("https://api.example.com", "sk-test-key-1234567890",
+            new ApiChatRequest { Model = "o3-mini", Prompt = "hi", MaxTokens = 16 }, default, handler);
+
+        Assert.False(result.Ok);
+        Assert.Equal(2, handler.Calls);
+    }
+
+
+
+    [Fact]
+    public async System.Threading.Tasks.Task ChatAsync_RateLimited_RetriesOnceWhenEnabled()
+    {
+        RecordingHandler? handler = null;
+        handler = new RecordingHandler((_, _) => handler!.Calls == 1
+            ? RateLimitedResponse()
+            : new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"model\":\"m\",\"choices\":[{\"message\":{\"content\":\"ok\"}}]}", Encoding.UTF8, "application/json"),
+            });
+
+        var result = await ApiChatClient.ChatAsync("https://api.example.com", "sk-test-key-1234567890",
+            new ApiChatRequest { Model = "m", Prompt = "hi", RetryOnRateLimit = true }, default, handler);
+
+        Assert.True(result.Ok);
+        Assert.Equal(2, handler.Calls);
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task ChatAsync_RateLimited_NoRetryWithoutTheFlag()
+    {
+        var handler = new RecordingHandler((_, _) => RateLimitedResponse());
+
+        var result = await ApiChatClient.ChatAsync("https://api.example.com", "sk-test-key-1234567890",
+            new ApiChatRequest { Model = "m", Prompt = "hi" }, default, handler);
+
+        Assert.False(result.Ok);
+        Assert.Equal(ApiProbeStatus.RateLimited, result.Status);
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task ChatAsync_RateLimited_RetriesOnlyOnce()
+    {
+        var handler = new RecordingHandler((_, _) => RateLimitedResponse());
+        var result = await ApiChatClient.ChatAsync("https://api.example.com", "sk-test-key-1234567890",
+            new ApiChatRequest { Model = "m", Prompt = "hi", RetryOnRateLimit = true }, default, handler);
+
+        Assert.Equal(ApiProbeStatus.RateLimited, result.Status);
+        Assert.Equal(2, handler.Calls);
+    }
+
+    [Fact]
+    public void ParseRateLimitDelay_PrefersRetryAfter_ThenResetHeader_ThenDefault()
+    {
+        var result = new ApiChatResult();
+        result.Headers["retry-after"] = "3";
+        Assert.Equal(3, ApiChatClient.ParseRateLimitDelay(result).TotalSeconds);
+
+        result.Headers.Clear();
+        result.Headers["x-ratelimit-reset-requests"] = "45s";
+        Assert.Equal(45, ApiChatClient.ParseRateLimitDelay(result).TotalSeconds);
+
+        result.Headers.Clear();
+        Assert.Equal(60, ApiChatClient.ParseRateLimitDelay(result).TotalSeconds);
+
+        result.Headers["retry-after"] = "3600";
+        Assert.Equal(60, ApiChatClient.ParseRateLimitDelay(result).TotalSeconds);
+    }
+
+    private static HttpResponseMessage RateLimitedResponse()
+    {
+        var resp = new HttpResponseMessage((HttpStatusCode)429);
+        resp.Headers.TryAddWithoutValidation("Retry-After", "0");
+        resp.Content = new StringContent(
+            "{\"error\":{\"message\":\"Channel rate limit reached for model\",\"code\":\"rate_limit_exceeded\"}}",
+            Encoding.UTF8, "application/json");
+        return resp;
+    }
+
+    private sealed class RecordingHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, string, HttpResponseMessage> _responder;
+        public int Calls { get; private set; }
+        public RecordingHandler(Func<HttpRequestMessage, string, HttpResponseMessage> responder) => _responder = responder;
+        protected override async System.Threading.Tasks.Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, System.Threading.CancellationToken cancellationToken)
+        {
+            Calls++;
+            var body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+            return _responder(request, body);
+        }
     }
 
     private sealed class OneShotContentHandler : HttpMessageHandler

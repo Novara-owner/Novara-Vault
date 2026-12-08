@@ -24,6 +24,9 @@ public class SyncHostTests
     [InlineData(false, "::1", false, "127.0.0.1", false)]
 
 
+    [InlineData(false, "::1", false, "[::1]", false)]
+
+
     [InlineData(false, "127.0.0.1", false, "novara.example.com", true)]
 
     [InlineData(false, "127.0.0.1", true, "localhost", true)]
@@ -228,6 +231,37 @@ public class SyncHostTests
         }
     }
 
+    [Fact]
+    public void ValidateWebRoot_RefusesAnAncestorLinkThatRelocatesTheSiteIntoThePayload()
+    {
+
+
+
+
+        var root = Path.Combine(Path.GetTempPath(), "novara-ancestor-" + Guid.NewGuid().ToString("N"));
+        var data = Path.Combine(root, "data");
+        var payload = Path.Combine(data, "spaces");
+        Directory.CreateDirectory(Path.Combine(payload, "sub"));
+
+
+
+        var link = Path.Combine(root, "link");
+        try
+        {
+            Assert.True(LinkDirectory(link, payload),
+                "this machine could not create a directory link (symlink or junction) - the check below is untested here");
+
+            var problem = SyncHostSetup.ValidateWebRoot(Path.Combine(link, "sub"), data);
+
+            Assert.NotNull(problem);
+        }
+        finally
+        {
+            if (Directory.Exists(link)) Directory.Delete(link);
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
 
 
 
@@ -312,6 +346,45 @@ public class SyncHostTests
         Assert.Equal("no-referrer", Header(response, "Referrer-Policy"));
         Assert.Equal("noindex, nofollow, noarchive", Header(response, "X-Robots-Tag"));
         Assert.Equal(SyncHostSetup.ContentSecurityPolicy, Header(response, "Content-Security-Policy"));
+    }
+
+
+
+    [Theory]
+    [InlineData("/api/v1/devices/register")]
+    [InlineData("/api/v1/devices/register/")]
+    [InlineData("/api/v1//devices/register")]
+    [InlineData("/API/v1/Devices/Register")]
+    public async Task RegisterBodyOver16KiB_IsRefusedWithJson413CarryingTheLimit(string path)
+    {
+
+
+
+
+
+        await using var server = await HostedSyncServer.StartAsync();
+        using var http = new HttpClient();
+        using var content = new StringContent(new string('x', 20 * 1024), Encoding.UTF8, "application/json");
+        using var response = await http.PostAsync(server.BaseUrl + path, content);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        using var doc = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(16 * 1024, doc.RootElement.GetProperty("limitBytes").GetInt64());
+    }
+
+    [Fact]
+    public async Task PlaintextLoopbackWithBracketedIpv6Host_IsNotRefused()
+    {
+
+
+        await using var server = await HostedSyncServer.StartAsync();
+        using var http = new HttpClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, server.BaseUrl + "/api/v1/space/info");
+        request.Headers.Host = "[::1]";
+        using var response = await http.SendAsync(request);
+
+        Assert.NotEqual(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
 

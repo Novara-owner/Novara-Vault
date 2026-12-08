@@ -158,7 +158,14 @@ public sealed partial class DiaryPage : Page
 
 
         var diaries = _diaries.Where(d => !d.IsDeleted && d.PurgedAt == default).ToList();
-        if (diaries.Count == 0) { cts.Dispose(); _loadCts = null; _hasLoaded = true; UpdateEmptyHint(); return; }
+        if (diaries.Count == 0) { cts.Dispose(); _loadCts = null; _hasLoaded = true;
+
+
+            if (_persistOrderAfterRender) { _persistOrderAfterRender = false; PersistDiaryOrder(); }
+            UpdateEmptyHint();
+            if (savedOffset > 0) DiaryScrollViewer.ChangeView(null, savedOffset, null, true);
+            return;
+        }
 
         var sorted = diaries
             .OrderByDescending(d => d.IsPinned)
@@ -253,12 +260,14 @@ public sealed partial class DiaryPage : Page
         card.ContextRequested += (s, e) =>
         {
             e.Handled = true;
-            _currentMenuTarget = entry;
-            UpdatePinStarMenuItems(entry);
-            if (e.TryGetPosition(card, out var pos))
-                _cardContextMenu.ShowAt(card, pos);
-            else
-                _cardContextMenu.ShowAt(card, new Windows.Foundation.Point(0, 0));
+            var pos = e.TryGetPosition(card, out var p) ? p : new Windows.Foundation.Point(0, 0);
+
+            App.ShowContextMenuDeferred(card, pos, () =>
+            {
+                _currentMenuTarget = entry;
+                UpdatePinStarMenuItems(entry);
+                return _cardContextMenu;
+            });
         };
 
         var innerGrid = new Grid();
@@ -304,6 +313,21 @@ public sealed partial class DiaryPage : Page
                 Child = new PathIcon
                 {
                     Data = App.CreateGeometry(IconData.MdBadge),
+                    Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xFF, 0xD7, 0x00))
+                }
+            });
+        }
+        else if (entry.Format == "html")
+        {
+
+            iconStack.Children.Add(new Viewbox
+            {
+                Width = 16, Height = 16,
+                Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new PathIcon
+                {
+                    Data = App.CreateGeometry(IconData.DiaryHtmlTag),
                     Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xFF, 0xD7, 0x00))
                 }
             });
@@ -394,7 +418,7 @@ public sealed partial class DiaryPage : Page
 
 
             if (card.BorderBrush is SolidColorBrush sb) sb.Color = hoverColor;
-            if (App.IsAnimationsEnabled && card.RenderTransform is TranslateTransform t)
+            if (App.IsAnimationsEnabled && App.IsHoverLiftEnabled && card.RenderTransform is TranslateTransform t)
             {
                 var la = new DoubleAnimation { To = -3, Duration = TimeSpan.FromMilliseconds(200), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
                 var st = new Storyboard(); Storyboard.SetTarget(la, t); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin();
@@ -404,7 +428,7 @@ public sealed partial class DiaryPage : Page
         {
             if (_dragging) return;
             if (card.BorderBrush is SolidColorBrush sb) sb.Color = baseColor;
-            if (App.IsAnimationsEnabled && card.RenderTransform is TranslateTransform t)
+            if (App.IsAnimationsEnabled && App.IsHoverLiftEnabled && card.RenderTransform is TranslateTransform t)
             {
                 var la = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(300), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
                 var st = new Storyboard(); Storyboard.SetTarget(la, t); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin();
@@ -435,15 +459,16 @@ public sealed partial class DiaryPage : Page
 
             var rtb = new RenderTargetBitmap();
             var renderOp = rtb.RenderAsync(card);
+            bool renderOk = false;
 
             timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
             timer.Tick += async (_, _) =>
             {
                 timer.Stop(); timer = null;
                 if (!armed || _dragging || !card.IsLoaded) { armed = false; return; }
-                try { await renderOp; } catch { }
+                try { await renderOp; renderOk = true; } catch { renderOk = false; }
                 if (!armed || _dragging || !card.IsLoaded) { armed = false; return; }
-                BeginDrag(card, grabOffset, rtb);
+                BeginDrag(card, grabOffset, renderOk ? rtb : null);
                 try { card.CapturePointer(pointer); } catch { }
             };
             timer.Start();
@@ -481,7 +506,7 @@ public sealed partial class DiaryPage : Page
         };
     }
 
-    private void BeginDrag(Border card, Point grabOffset, RenderTargetBitmap rtb)
+    private void BeginDrag(Border card, Point grabOffset, RenderTargetBitmap? rtb)
     {
         _dragging = true;
         _dragCard = card;
@@ -494,6 +519,10 @@ public sealed partial class DiaryPage : Page
         card.BorderThickness = new Thickness(2);
         card.Opacity = 0.35;
         card.RenderTransform = new TranslateTransform();
+
+
+
+        if (rtb == null) { _dragGhost = null; return; }
 
         try
         {
@@ -735,7 +764,13 @@ public sealed partial class DiaryPage : Page
             if (child is not Microsoft.UI.Xaml.Controls.Border card || card.Tag is not Models.DiaryEntry entry || entry.Id != id) continue;
 
 
-            if (card.Visibility != Visibility.Visible && _currentFilter != "all") SetFilter("all");
+            if (card.Visibility != Visibility.Visible && _currentFilter != "all")
+            {
+                SetFilter("all");
+
+
+                try { DiaryList.UpdateLayout(); } catch { }
+            }
             try
             {
                 var t = card.TransformToVisual(DiaryScrollViewer);
@@ -874,14 +909,26 @@ public sealed partial class DiaryPage : Page
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(content)) return;
+
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                App.ShowToast(App.GetString("Diary_Import_Empty"));
+                return;
+            }
 
 
             var title = Path.GetFileNameWithoutExtension(filePath).Trim();
 
             title = DiaryEditorPage.EnforceTitleLength(title);
 
-            UpsertDiary(new DiaryEntry { Title = title, Content = content, Format = "markdown", WorkspaceId = App.CurrentWorkspaceId });
+
+
+
+            var entry = new DiaryEntry { Title = title, Content = content, Format = "markdown", WorkspaceId = App.CurrentWorkspaceId };
+            UpsertDiary(entry);
+            SetFilter("all");
+            FlashDiaryById(entry.Id);
+            App.ShowToast(App.GetString("Common_Toast_Imported"));
         }
         catch (Exception ex)
         {
@@ -1356,6 +1403,6 @@ public sealed partial class DiaryPage : Page
     {
 
         if (!args.TryGetPosition(RootGrid, out var point)) point = new Windows.Foundation.Point(0, 0);
-        _emptyAreaMenu.ShowAt(RootGrid, point);
+        App.ShowContextMenuDeferred(RootGrid, point, () => _emptyAreaMenu);
     }
 }

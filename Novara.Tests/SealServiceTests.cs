@@ -111,8 +111,8 @@ public class SealServiceTests
         Assert.Equal(SealServiceStatus.NotUnlocked, await service.ChangePasswordAsync("a", "b"));
         Assert.Equal(SealServiceStatus.NotUnlocked, await service.WriteHintAsync("behind"));
         Assert.Equal(SealServiceStatus.NotUnlocked, service.GetUsage().Status);
-        Assert.Equal(SealServiceStatus.NotUnlocked, service.GetRecoveryPlan().Status);
-        Assert.Equal(SealServiceStatus.NotUnlocked, service.GetRecoveryEntries().Status);
+        Assert.Equal(SealServiceStatus.NotUnlocked, (await service.GetRecoveryPlan()).Status);
+        Assert.Equal(SealServiceStatus.NotUnlocked, (await service.GetRecoveryEntries()).Status);
         Assert.Equal(SealServiceStatus.NotUnlocked, (await service.RunAutomaticRecoveryAsync()).Status);
         Assert.Equal(SealServiceStatus.NotUnlocked,
             await service.ApplyRecoveryAsync(
@@ -302,7 +302,7 @@ public class SealServiceTests
         Assert.Equal(SealServiceStatus.Ok, await service.InitializeAsync(Password));
         Assert.Equal(SealServiceStatus.Ok, await service.UnlockAsync(Password));
 
-        var plan = service.GetRecoveryPlan();
+        var plan = await service.GetRecoveryPlan();
         Assert.Equal(SealServiceStatus.Ok, plan.Status);
         Assert.Empty(plan.Value!.Actions);
         Assert.Equal(SealJournalStatus.Ok, plan.Value.JournalStatus);
@@ -1073,7 +1073,7 @@ public class SealServiceTests
             Assert.False(File.Exists(orphanContainer));
 
             Assert.Single(SealJournal.Load(paths.Journal, vmk).Records);
-            var entries = service.GetRecoveryEntries();
+            var entries = await service.GetRecoveryEntries();
             Assert.Equal(SealRecoveryActionKind.OfferRetrySeal, Assert.Single(entries.Value!).Action.Kind);
         }
         finally
@@ -1114,11 +1114,11 @@ public class SealServiceTests
                 Draft = Draft(plain, "no-longer-here.txt"),
             }).Save(paths.Journal, vmk);
 
-            var plan = service.GetRecoveryPlan();
+            var plan = await service.GetRecoveryPlan();
             Assert.Equal(SealServiceStatus.Ok, plan.Status);
             Assert.Equal(SealRecoveryActionKind.CompleteSealFromJournal, Assert.Single(plan.Value!.Actions).Kind);
 
-            Assert.Empty(service.GetRecoveryEntries().Value!);
+            Assert.Empty((await service.GetRecoveryEntries()).Value!);
 
             var run = await service.RunAutomaticRecoveryAsync();
 
@@ -1193,7 +1193,7 @@ public class SealServiceTests
             var deferred = Assert.Single(run.Value.Deferred);
             Assert.Equal(SealRecoveryActionKind.CompleteSealFromJournal, deferred.Kind);
 
-            var entries = service.GetRecoveryEntries();
+            var entries = await service.GetRecoveryEntries();
             Assert.Equal(SealServiceStatus.Ok, entries.Status);
             Assert.Equal(SealRecoveryActionKind.OrphanSourceRemains, Assert.Single(entries.Value!).Action.Kind);
         }
@@ -1219,12 +1219,12 @@ public class SealServiceTests
         var orphanContainer = paths.ItemPath(NewId());
         File.WriteAllBytes(orphanContainer, [6, 6, 6]);
 
-        var plan = service.GetRecoveryPlan();
+        var plan = await service.GetRecoveryPlan();
         Assert.Equal(SealServiceStatus.Ok, plan.Status);
         Assert.Equal(SealJournalStatus.Unreadable, plan.Value!.JournalStatus);
         Assert.True(plan.Value.JournalNeedsAttention);
         Assert.Empty(plan.Value.Actions);
-        Assert.Empty(service.GetRecoveryEntries().Value!);
+        Assert.Empty((await service.GetRecoveryEntries()).Value!);
 
         var run = await service.RunAutomaticRecoveryAsync();
         Assert.Equal(SealServiceStatus.Ok, run.Status);

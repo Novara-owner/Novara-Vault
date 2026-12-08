@@ -35,6 +35,10 @@ public class AuditSanitizerTests
     [InlineData("AIzaSyA1234567890abcdef", "AIza***")]
     [InlineData("xai-abcdefgh1234", "xai-***")]
     [InlineData("sk-or-v1-abcdefgh1234", "sk-or-***")]
+    [InlineData("sk-proj-abcdefgh123", "sk-proj-***")]
+    [InlineData("sk-svcacct-abcdefgh123", "sk-svcacct-***")]
+    [InlineData("sk-admin-abcdefgh123", "sk-admin-***")]
+    [InlineData("bce-v3/ALTAKabcdefgh", "bce-v3/***")]
     public void Clean_MasksVendorPrefixedKeys(string input, string expected)
     {
         Assert.Equal(expected, AuditSanitizer.Clean(input));
@@ -101,6 +105,20 @@ public class AuditSanitizerTests
         Assert.EndsWith("…", cleaned);
         Assert.Equal("", AuditSanitizer.Clean(null));
         Assert.Equal("", AuditSanitizer.Clean(""));
+    }
+
+    [Fact]
+    public void Clean_BoundsHostileLongInputBeforeRegex()
+    {
+
+
+        var hostile = new string('a', 1_000_000) + "/seal/" + new string('b', 1_000_000);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var cleaned = AuditSanitizer.Clean(hostile);
+        sw.Stop();
+        Assert.True(cleaned.Length <= AuditSanitizer.MaxFieldChars + 1);
+        Assert.EndsWith("…", cleaned);
+        Assert.True(sw.ElapsedMilliseconds < 2000, $"Clean took {sw.ElapsedMilliseconds}ms");
     }
 
     [Fact]

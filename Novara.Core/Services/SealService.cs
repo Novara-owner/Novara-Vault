@@ -590,87 +590,97 @@ public sealed class SealService : IDisposable
 
 
 
-    public SealCallResult<SealRecoveryPlan> GetRecoveryPlan()
+
+
+
+    public Task<SealCallResult<SealRecoveryPlan>> GetRecoveryPlan()
     {
         var vmk = TryVmkCopy();
-        if (vmk is null) return SealCallResult<SealRecoveryPlan>.Failed(SealServiceStatus.NotUnlocked);
+        if (vmk is null) return Task.FromResult(SealCallResult<SealRecoveryPlan>.Failed(SealServiceStatus.NotUnlocked));
 
-        try
+        return Task.Run(() =>
         {
-            var index = SealIndex.LoadInitialized(_paths.Index, vmk);
-            var journal = SealJournal.LoadRequiredIfPresent(_paths.Journal, vmk);
-            var plan = SealRecovery.Plan(journal, index, new SealFileProbe(_paths, index));
-            return new SealCallResult<SealRecoveryPlan>(SealServiceStatus.Ok, plan);
-        }
-        catch (Exception ex) when (IsLoadFailure(ex))
-        {
-            return SealCallResult<SealRecoveryPlan>.Failed(StatusOf(ex));
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(vmk);
-        }
+            try
+            {
+                var index = SealIndex.LoadInitialized(_paths.Index, vmk);
+                var journal = SealJournal.LoadRequiredIfPresent(_paths.Journal, vmk);
+                var plan = SealRecovery.Plan(journal, index, new SealFileProbe(_paths, index));
+                return new SealCallResult<SealRecoveryPlan>(SealServiceStatus.Ok, plan);
+            }
+            catch (Exception ex) when (IsLoadFailure(ex))
+            {
+                return SealCallResult<SealRecoveryPlan>.Failed(StatusOf(ex));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(vmk);
+            }
+        });
     }
 
 
 
 
 
-    public SealCallResult<IReadOnlyList<SealRecoveryEntry>> GetRecoveryEntries()
+
+    public Task<SealCallResult<IReadOnlyList<SealRecoveryEntry>>> GetRecoveryEntries()
     {
         var vmk = TryVmkCopy();
-        if (vmk is null) return SealCallResult<IReadOnlyList<SealRecoveryEntry>>.Failed(SealServiceStatus.NotUnlocked);
+        if (vmk is null) return Task.FromResult(SealCallResult<IReadOnlyList<SealRecoveryEntry>>.Failed(SealServiceStatus.NotUnlocked));
 
-        try
+        return Task.Run(() =>
         {
-            var index = SealIndex.LoadInitialized(_paths.Index, vmk);
-            var journal = SealJournal.LoadRequiredIfPresent(_paths.Journal, vmk);
-            var plan = SealRecovery.Plan(journal, index, new SealFileProbe(_paths, index));
-
-            var entries = new List<SealRecoveryEntry>();
-            foreach (var action in plan.Actions)
+            try
             {
-                if (!action.NeedsUserDecision) continue;
+                var index = SealIndex.LoadInitialized(_paths.Index, vmk);
+                var journal = SealJournal.LoadRequiredIfPresent(_paths.Journal, vmk);
+                var plan = SealRecovery.Plan(journal, index, new SealFileProbe(_paths, index));
 
-                var item = index.Find(action.ItemId);
-                var record = journal.Records.LastOrDefault(
-                    r => string.Equals(r.OpId, action.OpId, StringComparison.Ordinal));
-
-
-                var source = action.Kind switch
+                var entries = new List<SealRecoveryEntry>();
+                foreach (var action in plan.Actions)
                 {
-                    SealRecoveryActionKind.OrphanSourceRemains => item?.SourcePath ?? record?.SourcePath,
-                    SealRecoveryActionKind.OfferRetrySeal => record?.SourcePath,
-                    SealRecoveryActionKind.StagingOnly => record?.SourcePath,
-                    SealRecoveryActionKind.SourceLost => record?.SourcePath,
-                    _ => null,
-                };
-                var name = item?.OriginalName
-                    ?? (string.IsNullOrEmpty(source) ? "" : Path.GetFileName(source.TrimEnd(Path.DirectorySeparatorChar)));
+                    if (!action.NeedsUserDecision) continue;
+
+                    var item = index.Find(action.ItemId);
+                    var record = journal.Records.LastOrDefault(
+                        r => string.Equals(r.OpId, action.OpId, StringComparison.Ordinal));
+
+
+                    var source = action.Kind switch
+                    {
+                        SealRecoveryActionKind.OrphanSourceRemains => item?.SourcePath ?? record?.SourcePath,
+                        SealRecoveryActionKind.OfferRetrySeal => record?.SourcePath,
+                        SealRecoveryActionKind.StagingOnly => record?.SourcePath,
+                        SealRecoveryActionKind.SourceLost => record?.SourcePath,
+                        _ => null,
+                    };
+                    var name = item?.OriginalName
+                        ?? (string.IsNullOrEmpty(source) ? "" : Path.GetFileName(source.TrimEnd(Path.DirectorySeparatorChar)));
 
 
 
 
-                var targetPath = record?.TargetPath;
-                if (action.Kind == SealRecoveryActionKind.AskCleanupPartialTarget && !string.IsNullOrEmpty(targetPath))
-                {
-                    var scratch = SealTakeOperation.TemporaryArchiveFor(targetPath!, action.ItemId);
-                    if (File.Exists(scratch)) targetPath = scratch;
+                    var targetPath = record?.TargetPath;
+                    if (action.Kind == SealRecoveryActionKind.AskCleanupPartialTarget && !string.IsNullOrEmpty(targetPath))
+                    {
+                        var scratch = SealTakeOperation.TemporaryArchiveFor(targetPath!, action.ItemId);
+                        if (File.Exists(scratch)) targetPath = scratch;
+                    }
+
+                    entries.Add(new SealRecoveryEntry(action, source, targetPath, name ?? ""));
                 }
 
-                entries.Add(new SealRecoveryEntry(action, source, targetPath, name ?? ""));
+                return new SealCallResult<IReadOnlyList<SealRecoveryEntry>>(SealServiceStatus.Ok, entries);
             }
-
-            return new SealCallResult<IReadOnlyList<SealRecoveryEntry>>(SealServiceStatus.Ok, entries);
-        }
-        catch (Exception ex) when (IsLoadFailure(ex))
-        {
-            return SealCallResult<IReadOnlyList<SealRecoveryEntry>>.Failed(StatusOf(ex));
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(vmk);
-        }
+            catch (Exception ex) when (IsLoadFailure(ex))
+            {
+                return SealCallResult<IReadOnlyList<SealRecoveryEntry>>.Failed(StatusOf(ex));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(vmk);
+            }
+        });
     }
 
 
@@ -751,8 +761,26 @@ public sealed class SealService : IDisposable
 
         try
         {
+
+
+
+
             if (!File.Exists(_paths.Journal))
-                return new SealCallResult<bool>(SealServiceStatus.Ok, true);
+            {
+                try
+                {
+                    using var probe = new FileStream(_paths.Journal, FileMode.Open, FileAccess.Read,
+                                                     FileShare.ReadWrite | FileShare.Delete);
+                }
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    return new SealCallResult<bool>(SealServiceStatus.Ok, true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return SealCallResult<bool>.Failed(SealServiceStatus.IoError);
+                }
+            }
 
             var journal = SealJournal.LoadRequiredIfPresent(_paths.Journal, vmk);
             if (journal.Status != SealJournalStatus.Ok)
@@ -787,7 +815,8 @@ public sealed class SealService : IDisposable
 
 
     public async Task<SealServiceStatus> ApplyRecoveryAsync(
-        SealRecoveryAction action, SealRecoveryChoice choice, CancellationToken cancellationToken = default)
+        SealRecoveryAction action, SealRecoveryChoice choice, CancellationToken cancellationToken = default,
+        bool sourceConsumed = false)
     {
         ArgumentNullException.ThrowIfNull(action);
 
@@ -814,8 +843,8 @@ public sealed class SealService : IDisposable
                 var index = SealIndex.LoadInitialized(_paths.Index, vmk);
                 var journal = SealJournal.LoadRequiredIfPresent(_paths.Journal, vmk);
                 return await SealRecovery.ResolveAsync(
-                    index, journal, _paths, vmk, action, choice, new SealFileProbe(_paths, index), cancellationToken)
-                    .ConfigureAwait(false);
+                    index, journal, _paths, vmk, action, choice, new SealFileProbe(_paths, index), cancellationToken,
+                    sourceConsumed).ConfigureAwait(false);
             }, cancellationToken).ConfigureAwait(false);
             return handled ? SealServiceStatus.Ok : SealServiceStatus.IoError;
         }
@@ -934,64 +963,24 @@ public sealed class SealService : IDisposable
         {
 
 
-            long importEpoch;
-            lock (_gate) importEpoch = _sessionEpoch;
 
-            var created = _store.Initialize(newLocalPassword, null, out var initialized);
-            if (created != SealStoreOutcome.Ok)
-                return SealCallResult<SealImportResult>.Failed(Map(created));
+
+            if (!_writeGate.Wait(0))
+                return SealCallResult<SealImportResult>.Failed(SealServiceStatus.Busy);
 
             try
             {
-                var fresh = await SealImport.RunAsync(bundlePath, bundlePassword, _paths, initialized, cancellationToken)
-                    .ConfigureAwait(false);
 
 
+                if (_store.Exists())
+                    return SealCallResult<SealImportResult>.Failed(SealServiceStatus.NotUnlocked);
 
-
-
-                if (fresh.Status != SealImportStatus.Ok)
-                {
-                    try
-                    {
-                        SealIntegration.ClearPrivateSpace(_paths);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-
-                    }
-                }
-
-                if (fresh.Status == SealImportStatus.Ok)
-                {
-
-
-
-
-                    lock (_gate)
-                    {
-                        if (_sessionEpoch == importEpoch)
-                        {
-                            _session?.Dispose();
-                            _session = SealSession.Open(initialized, SealSessionMode.Normal);
-                        }
-                    }
-                }
-
-                return new SealCallResult<SealImportResult>(MapImport(fresh.Status), fresh);
-            }
-            catch (OperationCanceledException)
-            {
-
-
-
-                try { SealIntegration.ClearPrivateSpace(_paths); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-                throw;
+                return await ImportIntoFreshSpaceAsync(
+                    bundlePath, bundlePassword, newLocalPassword, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(initialized);
+                _writeGate.Release();
             }
         }
 
@@ -1024,6 +1013,77 @@ public sealed class SealService : IDisposable
         {
             _writeGate.Release();
             CryptographicOperations.ZeroMemory(vmk);
+        }
+    }
+
+
+
+
+
+
+    private async Task<SealCallResult<SealImportResult>> ImportIntoFreshSpaceAsync(
+        string bundlePath, string bundlePassword, string newLocalPassword, CancellationToken cancellationToken)
+    {
+
+
+        long importEpoch;
+        lock (_gate) importEpoch = _sessionEpoch;
+
+        var created = _store.Initialize(newLocalPassword, null, out var initialized);
+        if (created != SealStoreOutcome.Ok)
+            return SealCallResult<SealImportResult>.Failed(Map(created));
+
+        try
+        {
+            var fresh = await SealImport.RunAsync(bundlePath, bundlePassword, _paths, initialized, cancellationToken)
+                .ConfigureAwait(false);
+
+
+
+
+
+            if (fresh.Status != SealImportStatus.Ok)
+            {
+                try
+                {
+                    SealIntegration.ClearPrivateSpace(_paths);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+
+                }
+            }
+
+            if (fresh.Status == SealImportStatus.Ok)
+            {
+
+
+
+
+                lock (_gate)
+                {
+                    if (_sessionEpoch == importEpoch)
+                    {
+                        _session?.Dispose();
+                        _session = SealSession.Open(initialized, SealSessionMode.Normal);
+                    }
+                }
+            }
+
+            return new SealCallResult<SealImportResult>(MapImport(fresh.Status), fresh);
+        }
+        catch (OperationCanceledException)
+        {
+
+
+
+            try { SealIntegration.ClearPrivateSpace(_paths); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(initialized);
         }
     }
 
@@ -1217,6 +1277,7 @@ public sealed class SealService : IDisposable
         SealImportStatus.WeakPassword => SealServiceStatus.WeakPassword,
         SealImportStatus.SameAsMainPassword => SealServiceStatus.SameAsMainPassword,
         SealImportStatus.NotUnlocked => SealServiceStatus.NotUnlocked,
+        SealImportStatus.IndexFull => SealServiceStatus.IndexFull,
         _ => SealServiceStatus.IoError,
     };
 

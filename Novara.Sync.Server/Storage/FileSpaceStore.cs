@@ -47,7 +47,16 @@ public sealed class FileSpaceStore : ISpaceStore
 
 
     public SpaceRecord? GetSpace(string spaceId)
-        => IsSafeId(spaceId) ? Read<SpaceRecord>(Path.Combine(SpaceDir(spaceId), SpaceFile)) : null;
+    {
+        if (!IsSafeId(spaceId)) return null;
+        var space = Read<SpaceRecord>(Path.Combine(SpaceDir(spaceId), SpaceFile));
+
+
+
+        if (space is not null && !string.Equals(space.SpaceId, spaceId, StringComparison.Ordinal))
+            return null;
+        return space;
+    }
 
     public void SaveSpace(SpaceRecord space, bool requireExisting = false)
     {
@@ -218,9 +227,21 @@ public sealed class FileSpaceStore : ISpaceStore
     }
 
     public IReadOnlyList<VersionRecord> GetVersions(string spaceId)
-        => IsSafeId(spaceId)
-            ? Read<List<VersionRecord>>(Path.Combine(SpaceDir(spaceId), VersionsFile)) ?? new List<VersionRecord>()
-            : new List<VersionRecord>();
+    {
+        if (!IsSafeId(spaceId)) return new List<VersionRecord>();
+        var versions = Read<List<VersionRecord>>(Path.Combine(SpaceDir(spaceId), VersionsFile));
+        if (versions is null)
+        {
+
+
+
+            var space = GetSpace(spaceId);
+            if (space is not null && space.CurrentVersion > 0)
+                throw new SpaceStoreException($"versions metadata is missing or unreadable for space {spaceId}");
+            return new List<VersionRecord>();
+        }
+        return versions;
+    }
 
     public void SaveVersions(string spaceId, IReadOnlyList<VersionRecord> versions, bool requireExisting = true)
     {
@@ -232,6 +253,33 @@ public sealed class FileSpaceStore : ISpaceStore
         var ordered = versions.OrderBy(v => v.Version).ToList();
         Directory.CreateDirectory(SpaceDir(spaceId));
         WriteAtomic(Path.Combine(SpaceDir(spaceId), VersionsFile), JsonSerializer.Serialize(ordered, Options));
+    }
+
+
+
+
+
+
+    public void SaveVersionsAndUpdateSpace(string spaceId, IReadOnlyList<VersionRecord> versions,
+        Action<SpaceRecord> mutate, bool requireExisting = true)
+    {
+        ArgumentNullException.ThrowIfNull(versions);
+        ArgumentNullException.ThrowIfNull(mutate);
+        RequireSafeId(spaceId);
+        Directory.CreateDirectory(SpaceDir(spaceId));
+
+        using var lease = AcquireMetadataLock(spaceId, SpaceLockFile);
+        if (requireExisting && !SpaceExists(spaceId))
+            throw new SpaceGoneException($"space no longer exists: {spaceId}");
+
+        var ordered = versions.OrderBy(v => v.Version).ToList();
+        WriteAtomic(Path.Combine(SpaceDir(spaceId), VersionsFile), JsonSerializer.Serialize(ordered, Options));
+
+        var path = Path.Combine(SpaceDir(spaceId), SpaceFile);
+        var space = Read<SpaceRecord>(path)
+                    ?? throw new SpaceGoneException($"space no longer exists: {spaceId}");
+        mutate(space);
+        WriteAtomic(path, JsonSerializer.Serialize(space, Options));
     }
 
     public void WriteBlob(string spaceId, VersionRecord version, ReadOnlyMemory<byte> payload)
@@ -341,7 +389,13 @@ public sealed class FileSpaceStore : ISpaceStore
 
 
     public void WriteChunk(string spaceId, string chunkId, byte[] data)
-        => BlobLayout.WriteChunk(_root, BlobLayout.IsSafeId(spaceId) ? spaceId : throw new ArgumentException("space id is not valid", nameof(spaceId)), chunkId.ToLowerInvariant(), data);
+    {
+        RequireSafeId(spaceId);
+
+
+        if (!BlobLayout.IsSafeChunkId(chunkId)) throw new SpaceStoreException("chunk id is not valid");
+        BlobLayout.WriteChunk(_root, spaceId, chunkId.ToLowerInvariant(), data);
+    }
 
     public byte[]? ReadChunk(string spaceId, string chunkId)
         => BlobLayout.IsSafeId(spaceId) && BlobLayout.IsSafeChunkId(chunkId)

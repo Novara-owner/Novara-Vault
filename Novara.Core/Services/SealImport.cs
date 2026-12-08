@@ -14,6 +14,9 @@ public enum SealImportStatus
     WeakPassword,
     SameAsMainPassword,
     IoError,
+
+
+    IndexFull,
 }
 
 
@@ -152,6 +155,7 @@ public static class SealImport
         }
 
         var observedMax = index.ObservedMaxUtc;
+        var localObservedMax = observedMax;
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
         var names = new HashSet<string>(index.Items.Select(i => i.DisplayName), StringComparer.OrdinalIgnoreCase);
@@ -222,6 +226,19 @@ public static class SealImport
 
 
 
+
+
+
+
+
+
+
+
+            var importedMax = importedItems.Count > 0
+                ? importedItems.Max(i => i.SealedAtUtc)
+                : 0;
+            observedMax = Math.Max(localObservedMax, Math.Min(importedMax, now));
+
             var moved = new List<string>();
             try
             {
@@ -229,7 +246,15 @@ public static class SealImport
                 {
                     var destination = paths.ItemPath(id);
                     File.Move(stagingPath, destination);
+
+
+
+
                     moved.Add(destination);
+
+
+
+                    SealIntegration.FlushFileToDisk(destination);
                 }
 
                 index.WithObservedMax(observedMax).Save(paths.Index, vmk);
@@ -250,6 +275,14 @@ public static class SealImport
         {
             TryDeleteDirectory(staging);
             throw;
+        }
+        catch (SealCorruptException ex) when (ex.Reason == SealCorruptReason.IndexFull)
+        {
+
+
+
+            TryDeleteDirectory(staging);
+            return Failed(SealImportStatus.IndexFull, failed);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SealCorruptException)
         {

@@ -349,9 +349,17 @@ public sealed class SealSealOperation
                 return Failure(SealSealError.ItemIdCollision);
             }
 
+            stage = Stage.Indexing;
             File.Move(sealingPath, containerPath);
 
-            stage = Stage.Indexing;
+
+
+
+
+
+
+            SealIntegration.FlushFileToDisk(containerPath);
+
 
 
 
@@ -359,7 +367,18 @@ public sealed class SealSealOperation
                 .WithObservedMax(now));
             indexUpdated = true;
 
-            _ports.AppendJournal(Record(opId, SealJournalPhase.SealIndexed, itemId, source, now, draft));
+
+
+
+
+            try
+            {
+                _ports.AppendJournal(Record(opId, SealJournalPhase.SealIndexed, itemId, source, now, draft));
+            }
+            catch (Exception ex) when (IsIoFailure(ex))
+            {
+
+            }
 
             stage = Stage.Deleting;
             if (!_ports.DeleteSource(source, isDirectory))
@@ -398,6 +417,14 @@ public sealed class SealSealOperation
             keepPackForRecovery = isDirectory && packPath is not null && File.Exists(packPath)
                 && journalStarted && !indexUpdated;
             if (!keepPackForRecovery) TryRemoveJournal(opId, journalStarted && !indexUpdated);
+
+
+
+
+
+            if (ex is SealCorruptException { Reason: SealCorruptReason.IndexFull })
+                return Failure(SealSealError.IndexFull, itemId: itemId);
+
             return Failure(MapError(stage), itemId: itemId);
         }
         finally

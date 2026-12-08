@@ -21,6 +21,10 @@ public static class AuditSanitizer
         ("gsk_", "Groq"),
         ("xai-", "xAI Grok"),
         ("sk-or-", "OpenRouter"),
+        ("sk-proj-", "OpenAI"),
+        ("sk-svcacct-", "OpenAI"),
+        ("sk-admin-", "OpenAI"),
+        ("bce-v3/", "Qianfan"),
     };
 
 
@@ -35,7 +39,10 @@ public static class AuditSanitizer
         var prefixes = VendorKeyPrefixes.Select(p => Regex.Escape(p.Prefix))
             .OrderByDescending(p => p.Length)
             .Append(Regex.Escape("sk-"));
-        return new Regex("(" + string.Join("|", prefixes) + @")[A-Za-z0-9_\-\.]{4,}", RegexOptions.Compiled);
+
+
+
+        return new Regex("(" + string.Join("|", prefixes) + @")[A-Za-z0-9_\-\.+/=]{4,}", RegexOptions.Compiled);
     }
 
     private static readonly Regex AuthHeaderRegex = new(@"((?:bearer|x-api-key|api-key)\s*[:=]?\s*)[A-Za-z0-9._\-]{8,}", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -73,7 +80,12 @@ public static class AuditSanitizer
     public static string Clean(string? text)
     {
         if (string.IsNullOrEmpty(text)) return "";
-        var s = text;
+
+
+
+
+        var over = text.Length > MaxFieldChars;
+        var s = over ? text.Substring(0, MaxFieldChars) : text;
 
 
 
@@ -83,6 +95,7 @@ public static class AuditSanitizer
         s = UrlUserInfoRegex.Replace(s, "$1***@");
         s = SealPathRegex.Replace(s, "<seal>");
         s = s.Replace("\r", " ").Replace("\n", " ");
+        if (over) return s + "…";
         return s.Length > MaxFieldChars ? s.Substring(0, MaxFieldChars) + "…" : s;
     }
 

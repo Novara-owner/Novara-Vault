@@ -17,6 +17,11 @@ public sealed class ApiChatRequest
     public int MaxTokens { get; set; } = 1;
     public bool Stream { get; set; }
 
+    public bool UseMaxCompletionTokens { get; set; }
+
+
+    public bool RetryOnRateLimit { get; set; }
+
     public object? Tools { get; set; }
     public double? Temperature { get; set; }
 
@@ -40,6 +45,10 @@ public sealed class ApiChatResult
     public bool Ok { get; set; }
     public ApiProbeStatus Status { get; set; } = ApiProbeStatus.Unknown;
     public string Detail { get; set; } = "";
+
+    public int HttpStatus { get; set; }
+
+    public string FinishReason { get; set; } = "";
     public string Content { get; set; } = "";
     public string ModelReturned { get; set; } = "";
     public long LatencyMs { get; set; }
@@ -56,11 +65,16 @@ public static class ApiChatClient
 
 
 
+
     public static bool ValidateUrl(string? url)
     {
         if (string.IsNullOrWhiteSpace(url)) return false;
-        return url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-            || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        var raw = url.Trim();
+        if (raw.StartsWith("//", StringComparison.Ordinal)) return false;
+        var u = ApiProbeService.EnsureScheme(raw);
+        if (!Uri.TryCreate(u, UriKind.Absolute, out var uri)) return false;
+        return (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && !string.IsNullOrEmpty(uri.Host);
     }
 
 
@@ -117,7 +131,7 @@ public static class ApiChatClient
 
 
 
-                if (vendor == "Ollama")
+                if (vendor is "Ollama" or "本地服务")
                 {
 
                     if (modelsEndpoint.Contains("/api/tags", StringComparison.OrdinalIgnoreCase))
@@ -209,11 +223,12 @@ public static class ApiChatClient
                 var messages = new System.Collections.Generic.List<object>();
                 if (!string.IsNullOrEmpty(r.SystemPrompt)) messages.Add(new { role = "system", content = r.SystemPrompt });
                 messages.Add(new { role = "user", content = r.Prompt });
+                var maxTokensField = r.UseMaxCompletionTokens ? "max_completion_tokens" : "max_tokens";
                 var body = new System.Collections.Generic.Dictionary<string, object?>
                 {
                     ["model"] = r.Model,
                     ["messages"] = messages,
-                    ["max_tokens"] = r.MaxTokens,
+                    [maxTokensField] = r.MaxTokens,
                     ["stream"] = r.Stream,
                 };
                 if (r.Stream) body["stream_options"] = new { include_usage = true };
@@ -308,13 +323,14 @@ public static class ApiChatClient
     }
 
 
+
     public static string ExtractModel(string jsonBody, ApiChatProtocol protocol)
     {
         try
         {
             using var doc = JsonDocument.Parse(jsonBody);
             var root = doc.RootElement;
-            if (root.TryGetProperty("model", out var m) && m.ValueKind == JsonValueKind.String) return m.GetString() ?? "";
+            if (root.TryGetProperty("model", out var m) && m.ValueKind == JsonValueKind.String) return Truncate(m.GetString() ?? "", ModelMetaMaxChars);
         }
         catch { }
         return "";
@@ -347,6 +363,37 @@ public static class ApiChatClient
         }
         catch { }
         return (delta, model, usage);
+    }
+
+
+
+    public static bool IsReasoningModel(string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model)) return false;
+        var id = model.Trim().ToLowerInvariant();
+        if (id.Length >= 2 && id[0] == 'o' && (id[1] == '1' || id[1] == '3' || id[1] == '4')
+            && (id.Length == 2 || id[2] is '-' or '_' or '.')) return true;
+        if (id.Contains("gpt-5", StringComparison.Ordinal)) return true;
+        if (id.Contains("deepseek-reasoner", StringComparison.Ordinal)) return true;
+        if (id.Contains("qwq", StringComparison.Ordinal)) return true;
+        return id.Contains("thinking", StringComparison.Ordinal) || id.Contains("reasoner", StringComparison.Ordinal);
+    }
+
+
+    public static string ExtractFinishReason(string jsonBody, ApiChatProtocol protocol)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonBody);
+            var root = doc.RootElement;
+            if (protocol == ApiChatProtocol.OpenAI
+                && root.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array
+                && choices.GetArrayLength() > 0
+                && choices[0].TryGetProperty("finish_reason", out var fr) && fr.ValueKind == JsonValueKind.String)
+                return fr.GetString() ?? "";
+        }
+        catch { }
+        return "";
     }
 
 
@@ -401,7 +448,49 @@ public static class ApiChatClient
         return s.Length <= max ? s : s.Substring(0, max) + "…";
     }
 
+
+
+    internal const int ModelMetaMaxChars = 1024;
+
     private static readonly HttpClient Http = CreateHttpClient();
+
+    private static readonly System.Text.RegularExpressions.Regex GoDurationPart =
+        new(@"(\d+(?:\.\d+)?)(ms|s|m|h)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+
+
+
+    internal static TimeSpan ParseRateLimitDelay(ApiChatResult result)
+    {
+        var delay = TimeSpan.FromSeconds(60);
+        if (result.Headers.TryGetValue("retry-after", out var raw) && !string.IsNullOrWhiteSpace(raw))
+        {
+            if (double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds) && seconds >= 0)
+                delay = TimeSpan.FromSeconds(seconds);
+            else if (DateTimeOffset.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
+                         System.Globalization.DateTimeStyles.AssumeUniversal, out var when))
+                delay = when > DateTimeOffset.UtcNow ? when - DateTimeOffset.UtcNow : TimeSpan.Zero;
+        }
+        else if (result.Headers.TryGetValue("x-ratelimit-reset-requests", out var reset) && !string.IsNullOrWhiteSpace(reset))
+        {
+            var total = TimeSpan.Zero;
+            foreach (System.Text.RegularExpressions.Match m in GoDurationPart.Matches(reset))
+            {
+                if (!double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out var v)) continue;
+                total += m.Groups[2].Value switch
+                {
+                    "ms" => TimeSpan.FromMilliseconds(v),
+                    "s" => TimeSpan.FromSeconds(v),
+                    "m" => TimeSpan.FromMinutes(v),
+                    _ => TimeSpan.FromHours(v),
+                };
+            }
+            if (total > TimeSpan.Zero) delay = total;
+        }
+        if (delay > TimeSpan.FromSeconds(60)) delay = TimeSpan.FromSeconds(60);
+        return delay < TimeSpan.Zero ? TimeSpan.Zero : delay;
+    }
 
     private static HttpClient CreateHttpClient()
     {
@@ -453,11 +542,47 @@ public static class ApiChatClient
         {
             chatCts = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(ct);
             chatCts.CancelAfter(TimeSpan.FromSeconds(120));
-            using var req = BuildChatHttpRequest(endpoint, key, authKind, protocol, request);
-            if (request.Stream && protocol == ApiChatProtocol.OpenAI)
-                await RunOpenAiStreamAsync(client, req, chatCts.Token, sw, result, key);
-            else
-                await RunNonStreamAsync(client, req, protocol, chatCts.Token, sw, result, key);
+            var token = chatCts.Token;
+
+            async System.Threading.Tasks.Task<ApiChatResult> RunOnceAsync()
+            {
+                var attempt = new ApiChatResult();
+                using var req = BuildChatHttpRequest(endpoint, key, authKind, protocol, request);
+                if (request.Stream && protocol == ApiChatProtocol.OpenAI)
+                    await RunOpenAiStreamAsync(client, req, token, sw, attempt, key);
+                else
+                    await RunNonStreamAsync(client, req, protocol, token, sw, attempt, key);
+                return attempt;
+            }
+
+            result = await RunOnceAsync();
+
+
+            if (protocol == ApiChatProtocol.OpenAI && !request.UseMaxCompletionTokens
+                && result.HttpStatus == 400
+                && (result.RawBody.Contains("max_completion_tokens", StringComparison.OrdinalIgnoreCase)
+                    || result.RawBody.Contains("max_tokens", StringComparison.OrdinalIgnoreCase)))
+            {
+                request.UseMaxCompletionTokens = true;
+                result = await RunOnceAsync();
+            }
+
+
+
+            if (request.RetryOnRateLimit && result.Status == ApiProbeStatus.RateLimited)
+            {
+                var delay = ParseRateLimitDelay(result);
+                const int MaxChatRetryWaitMs = 5000;
+                if (delay > TimeSpan.FromMilliseconds(MaxChatRetryWaitMs)) delay = TimeSpan.FromMilliseconds(MaxChatRetryWaitMs);
+                DebugLog($"RATE-LIMIT {endpoint} | model={request.Model} | wait={delay.TotalSeconds:0.##}s");
+                if (delay > TimeSpan.Zero)
+                {
+                    chatCts.CancelAfter(TimeSpan.FromSeconds(120) + delay);
+                    await System.Threading.Tasks.Task.Delay(delay, token);
+                    chatCts.CancelAfter(TimeSpan.FromSeconds(120));
+                }
+                result = await RunOnceAsync();
+            }
         }
         catch (System.OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -486,11 +611,11 @@ public static class ApiChatClient
         {
             Content = new StringContent(BuildChatRequestBody(request, protocol), Encoding.UTF8, "application/json"),
         };
-        ApplyChatAuth(req, key, authKind, protocol);
+        ApplyChatAuth(req, endpoint, key, authKind, protocol);
         return req;
     }
 
-    private static void ApplyChatAuth(HttpRequestMessage req, string key, string authKind, ApiChatProtocol protocol)
+    private static void ApplyChatAuth(HttpRequestMessage req, string endpoint, string key, string authKind, ApiChatProtocol protocol)
     {
         switch (protocol)
         {
@@ -508,6 +633,9 @@ public static class ApiChatClient
                     case "api-key": req.Headers.TryAddWithoutValidation("api-key", key); break;
                     case "none": break;
                     case "raw": req.Headers.TryAddWithoutValidation("Authorization", key); break;
+
+
+                    case "query": req.RequestUri = new Uri(endpoint + (endpoint.Contains('?') ? '&' : '?') + "key=" + Uri.EscapeDataString(key)); break;
                     default: req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key); break;
                 }
                 return;
@@ -520,6 +648,7 @@ public static class ApiChatClient
     {
         using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         CollectHeaders(resp, result);
+        result.HttpStatus = (int)resp.StatusCode;
         var body = await ReadBodyCapped(resp, ct);
         result.RawBody = MaskKeyInText(body, key);
 
@@ -528,6 +657,7 @@ public static class ApiChatClient
             result.Content = ExtractContent(body, protocol);
             result.ModelReturned = ExtractModel(body, protocol);
             result.Usage = ParseUsage(body, protocol);
+            result.FinishReason = ExtractFinishReason(body, protocol);
             result.Ok = true; result.Status = ApiProbeStatus.Success;
             return;
         }
@@ -544,6 +674,7 @@ public static class ApiChatClient
     {
         using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         CollectHeaders(resp, result);
+        result.HttpStatus = (int)resp.StatusCode;
         if (resp.StatusCode != HttpStatusCode.OK)
         {
             var body = await ReadBodyCapped(resp, ct);
@@ -578,7 +709,9 @@ public static class ApiChatClient
             if (payload.Length == 0 || payload == "[DONE]") return;
             var (delta, model, chunkUsage) = ParseOpenAiStreamChunk(payload);
             if (chunkUsage.HasUsage) usage = chunkUsage;
-            if (!string.IsNullOrEmpty(model)) result.ModelReturned = model;
+            if (!string.IsNullOrEmpty(model)) result.ModelReturned = Truncate(model, ModelMetaMaxChars);
+            var finish = ExtractFinishReason(payload, ApiChatProtocol.OpenAI);
+            if (finish.Length > 0) result.FinishReason = finish;
             if (delta.Length > 0)
             {
                 if (ttftAt == 0) { ttftAt = sw.ElapsedMilliseconds; result.TtftMs = ttftAt; }
@@ -663,7 +796,7 @@ public static class ApiChatClient
 
     private static void CollectHeaders(HttpResponseMessage resp, ApiChatResult result)
     {
-        foreach (var h in new[] { "x-request-id", "x-ratelimit-limit-requests", "x-ratelimit-remaining-requests", "x-ratelimit-reset-requests", "server" })
+        foreach (var h in new[] { "x-request-id", "retry-after", "x-ratelimit-limit-requests", "x-ratelimit-remaining-requests", "x-ratelimit-reset-requests", "server" })
         {
             if (resp.Headers.TryGetValues(h, out var vals))
                 result.Headers[h] = string.Join(",", vals);

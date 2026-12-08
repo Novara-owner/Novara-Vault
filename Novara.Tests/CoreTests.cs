@@ -62,7 +62,7 @@ public class ApiProbeServiceTests
     [InlineData("https://api.anthropic.com", "Anthropic", "x-api-key")]
     [InlineData("https://generativelanguage.googleapis.com", "Google Gemini", "query")]
     [InlineData("https://openai.azure.com", "Azure OpenAI", "api-key")]
-    [InlineData("http://localhost:11434", "Ollama", "none")]
+    [InlineData("http://localhost:11434", "本地服务", "none")]
     public void RecognizeVendor_ReturnsExpected(string url, string vendor, string auth)
     {
         var (v, a, _, _) = ApiProbeService.RecognizeVendor(url);

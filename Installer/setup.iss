@@ -2,8 +2,8 @@
 
 
 
-#define MyAppVersion "13.0.0"
-#define MyAppDisplayVersion "novara13"
+#define MyAppVersion "14.0.0"
+#define MyAppDisplayVersion "novara14"
 #define MyAppPublisher "Novara"
 #define MyAppExeName "Novara.exe"
 
@@ -194,6 +194,21 @@ begin
 
   Exec('taskkill.exe', '/IM NovaraSync.exe /F /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := True;
+end;
+
+
+
+
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Exec('taskkill.exe', '/IM Novara.exe /F /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/IM StickNoteHost.exe /F /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/IM NovaraMCP.exe /F /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/IM NovaraSync.exe /F /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := '';
 end;
 
 

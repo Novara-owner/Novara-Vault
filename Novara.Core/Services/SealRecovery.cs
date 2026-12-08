@@ -45,6 +45,17 @@ public static class SealRecovery
         if (journal.Status != SealJournalStatus.Ok)
             return new SealRecoveryPlan(journal.Status, journal.HasMalformedRecords, actions);
 
+
+
+
+
+
+
+
+
+        if (journal.HasMalformedRecords)
+            return new SealRecoveryPlan(journal.Status, true, actions);
+
         foreach (var operation in GroupByOperation(journal))
         {
 
@@ -186,6 +197,13 @@ public static class SealRecovery
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(vmk);
 
+
+
+
+
+        if (journal.Status != SealJournalStatus.Ok || journal.HasMalformedRecords)
+            return new SealRecoveryResult(0, plan.Actions.ToList());
+
         var currentIndex = index;
         var currentJournal = journal;
         var applied = 0;
@@ -278,7 +296,8 @@ public static class SealRecovery
         SealRecoveryAction action,
         SealRecoveryChoice choice,
         ISealFileProbe probe,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool sourceConsumed = false)
     {
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(journal);
@@ -380,7 +399,10 @@ public static class SealRecovery
                 if (choice is not SealRecoveryChoice.DiscardStaging) return false;
 
 
-                if (action.Kind == SealRecoveryActionKind.OfferRetrySeal)
+
+
+
+                if (action.Kind == SealRecoveryActionKind.OfferRetrySeal && !sourceConsumed)
                 {
                     var record = journal.Records.FirstOrDefault(r => r.OpId == action.OpId);
                     if (record is null || !probe.SourceExists(record.SourcePath)) return false;

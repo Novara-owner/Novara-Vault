@@ -228,6 +228,7 @@ public sealed partial class MainWindow : Window
     private Novara.Services.UpdateService.LatestRelease? _autoUpdateRelease;
 
     private bool _isTrayExit;
+    private bool _exitPersisted;
     private bool _restarting;
     private bool _themeRestartCancelled;
     private bool _exitSaving;
@@ -246,6 +247,9 @@ public sealed partial class MainWindow : Window
     private Storyboard? _saveFailedHideSb;
     private bool _closingHandled;
     private bool _corruptDialogIsIoError;
+
+
+    public bool IsStoreDialogUp { get; private set; }
     private bool _themeChangedWhileLocked;
 
     private AppWindow? _appWindow;
@@ -328,6 +332,17 @@ public sealed partial class MainWindow : Window
 
             root.KeyDown += (_, e) =>
             {
+
+
+                if (WelcomeOverlay.Visibility == Visibility.Visible
+                    && (e.Key == Windows.System.VirtualKey.Enter || e.Key == Windows.System.VirtualKey.Space))
+                {
+                    var logoPt = WelcomeLogo.TransformToVisual((FrameworkElement)Content)
+                        .TransformPoint(new Windows.Foundation.Point(WelcomeLogo.ActualWidth / 2, WelcomeLogo.ActualHeight / 2));
+                    DismissWelcomeOverlay(logoPt);
+                    e.Handled = true;
+                    return;
+                }
                 if (e.Key != Windows.System.VirtualKey.Escape) return;
                 if (AutoUpdateOverlay.Visibility == Visibility.Visible) { AutoUpdateCancel_Click(this, new RoutedEventArgs()); e.Handled = true; }
                 else if (ThemeRestartOverlay.Visibility == Visibility.Visible) { HideThemeRestartOverlay(); e.Handled = true; }
@@ -344,7 +359,12 @@ public sealed partial class MainWindow : Window
 
 
             var ctrlK = new KeyboardAccelerator { Key = Windows.System.VirtualKey.K, Modifiers = Windows.System.VirtualKeyModifiers.Control };
-            ctrlK.Invoked += (_, _) => { if (!HasTextInputFocus() && LockScreenFrame.Visibility != Visibility.Visible && !IsWelcomeCarouselUp && !_sealMode) OpenSearchPage(); };
+
+
+
+
+
+            ctrlK.Invoked += (_, _) => { if (!HasTextInputFocus() && !_sealMode && AutoUpdateOverlay.Visibility != Visibility.Visible && CanShowAutoUpdateReminder()) OpenSearchPage(); };
             root.KeyboardAccelerators.Add(ctrlK);
             root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
 
@@ -561,6 +581,14 @@ public sealed partial class MainWindow : Window
 
         this.Activated += (_, args) =>
         {
+
+
+            if (args.WindowActivationState != WindowActivationState.Deactivated)
+            {
+                App.UpdateTitleBarColors();
+                ForceCaptionRepaint();
+            }
+
             if (LockScreenFrame.Visibility != Visibility.Visible ||
                 LockScreenFrame.Content is not LockScreenPage page)
                 return;
@@ -711,7 +739,7 @@ private bool CreateTrayIcon()
 
 
 
-    public static void WakeExistingInstance()
+    public static bool WakeExistingInstance()
     {
 
 
@@ -726,12 +754,11 @@ private bool CreateTrayIcon()
         {
             ShowWindow(hwnd, SW_RESTORE);
             SetForegroundWindow(hwnd);
+            return true;
         }
-        else
-        {
 
-            Services.ShowWindowRequest.Raise();
-        }
+
+        return Services.ShowWindowRequest.Raise();
     }
 
 
@@ -917,6 +944,14 @@ public void BeginUpdateExit()
 
         if (_restarting || _isTrayExit)
         {
+            if (_exitPersisted)
+            {
+
+
+                _closeAllowed = true;
+                this.Close();
+                return;
+            }
 
 
 
@@ -1146,20 +1181,12 @@ public void BeginUpdateExit()
 
 
 
-            if (RootFrame.Content is DiaryEditorPage pendingEditor)
+
+
+            if (await FlushPendingEditorForRestartAsync())
             {
-
-
-
-
-
-
-                var (_, editorRefused) = await FlushEditorForExitAsync(pendingEditor);
-                if (editorRefused && pendingEditor.HasUnsavedEdits)
-                {
-                    _isTrayExit = false;
-                    return;
-                }
+                _isTrayExit = false;
+                return;
             }
             if (saveFirst)
             {
@@ -1179,6 +1206,7 @@ public void BeginUpdateExit()
                             _isTrayExit = false;
                             return;
                         }
+                        _exitPersisted = true;
                     }
                     catch
                     {
@@ -1214,6 +1242,30 @@ public void BeginUpdateExit()
 
 
     private const int SW_RESTORE = 9;
+
+
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_FRAMECHANGED = 0x0020;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
+        int X, int Y, int cx, int cy, uint uFlags);
+
+
+    private void ForceCaptionRepaint()
+    {
+        try
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            if (hwnd != IntPtr.Zero)
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                    SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+        catch { }
+    }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindow(string? lpClassName, string lpWindowName);
@@ -1364,7 +1416,13 @@ public void BeginUpdateExit()
         }
     }
 
-    private void OnStoreSaveFailed(string message) => DispatcherQueue.TryEnqueue(ShowSaveFailedDialog);
+    private void OnStoreSaveFailed(string message)
+    {
+
+
+        Services.CrashLogger.LogNote("NovaraStore.WriteSnapshot", App.Store?.LastSaveError ?? message);
+        DispatcherQueue.TryEnqueue(ShowSaveFailedDialog);
+    }
 
 
     private void CloseModalSurfacesForLock()
@@ -1523,7 +1581,14 @@ public void BeginUpdateExit()
 
 
         WelcomeOverlay.Visibility = Visibility.Collapsed;
-        NavigateToSeal();
+
+
+
+
+        if (_sealPage is not null && ReferenceEquals(RootFrame.Content, _sealPage))
+            EnterSealShell();
+        else
+            NavigateToSeal();
     }
 
     private void HideLockScreen()
@@ -2397,6 +2462,10 @@ public void BeginUpdateExit()
 
     private void MaybeShowWelcomeCarousel()
     {
+
+
+
+        if (LockScreenFrame.Visibility == Visibility.Visible) return;
 #if DEBUG
         ShowWelcomeCarousel();
 #else
@@ -2433,6 +2502,7 @@ public void BeginUpdateExit()
         }
         CarouselBlurHost.Visibility = Visibility.Visible;
         WelcomeCarousel.Visibility = Visibility.Visible;
+        CarouselLayout.IsHitTestVisible = true;
         WelcomeCarousel.UpdateLayout();
         WelcomeCarousel.Opacity = 0;
         var sb = new Storyboard();
@@ -2440,6 +2510,10 @@ public void BeginUpdateExit()
         Storyboard.SetTarget(oi, WelcomeCarousel); Storyboard.SetTargetProperty(oi, "Opacity"); sb.Children.Add(oi);
         sb.Begin();
         StartCarouselFloat();
+
+
+        WelcomeCarousel.TabFocusNavigation = Microsoft.UI.Xaml.Input.KeyboardNavigationMode.Cycle;
+        CarouselNextButton.Focus(FocusState.Programmatic);
     }
 
     private void CloseWelcomeCarousel()
@@ -3123,7 +3197,11 @@ public void BeginUpdateExit()
         if (_carouselMelting) return;
 
 
+
+
+        var slideWasInFlight = _pageSb is not null;
         _pageSb?.Stop(); _pageSb = null; _pageAnimLock = false;
+        if (slideWasInFlight) NormalizeCarouselPages(_carouselPage);
 
 
         int last = CarouselPageList.Length - 1;
@@ -3142,6 +3220,9 @@ public void BeginUpdateExit()
 
         _carouselMelting = true;
         CarouselNextButton.IsEnabled = false;
+
+
+        CarouselLayout.IsHitTestVisible = false;
         StopCarouselFloat();
         var brand = App.GetBrush("AppPrimaryButtonBrush").Color;
         var pt = CarouselNextButton.TransformToVisual(WelcomeCarousel)
@@ -3405,10 +3486,17 @@ public void BeginUpdateExit()
 
 
 
-        if (App.IsAnimationsEnabled && BeginWelcomeShatter(e.GetPosition((FrameworkElement)Content)))
+
+        DismissWelcomeOverlay(e.GetPosition((FrameworkElement)Content));
+    }
+
+
+    private void DismissWelcomeOverlay(Windows.Foundation.Point pt)
+    {
+        if (App.IsAnimationsEnabled && BeginWelcomeShatter(pt))
             return;
 
-        if (App.IsAnimationsEnabled && BeginWelcomeMelt(e.GetPosition((FrameworkElement)Content)))
+        if (App.IsAnimationsEnabled && BeginWelcomeMelt(pt))
             return;
         WelcomeExitSimple();
     }
@@ -3423,6 +3511,9 @@ public void BeginUpdateExit()
         fadeOut.Children.Add(oa);
         fadeOut.Completed += (s, ev) =>
         {
+
+
+            fadeOut.Stop();
 
             if (LockScreenFrame.Visibility == Visibility.Visible)
             {
@@ -3578,11 +3669,12 @@ public void BeginUpdateExit()
             }
 
 
+
             var sb = new Storyboard();
-            AddMeltDouble(sb, WelcomeTitleGroup, "Opacity", 1, 0, 350, Motion.Standard(), 0);
-            AddMeltDouble(sb, WelcomeSubtitle, "Opacity", 1, 0, 350, Motion.Standard(), 0);
-            AddMeltDouble(sb, WelcomeHintGroup, "Opacity", 1, 0, 350, Motion.Standard(), 0);
-            AddMeltDouble(sb, WelcomeVersionBadge, "Opacity", 0.55, 0, 350, Motion.Standard(), 0);
+            AddMeltDouble(sb, WelcomeTitleGroup, "Opacity", WelcomeTitleGroup.Opacity, 0, 350, Motion.Standard(), 0);
+            AddMeltDouble(sb, WelcomeSubtitle, "Opacity", WelcomeSubtitle.Opacity, 0, 350, Motion.Standard(), 0);
+            AddMeltDouble(sb, WelcomeHintGroup, "Opacity", WelcomeHintGroup.Opacity, 0, 350, Motion.Standard(), 0);
+            AddMeltDouble(sb, WelcomeVersionBadge, "Opacity", WelcomeVersionBadge.Opacity, 0, 350, Motion.Standard(), 0);
             _shatterFade = sb;
             sb.Begin();
 
@@ -3692,11 +3784,12 @@ public void BeginUpdateExit()
         AddMeltDouble(sb, WelcomeMeltBlob1, "Opacity", 0, 0.9, 240, null, 180);
         AddMeltDouble(sb, WelcomeMeltBlob2, "Opacity", 0, 0.8, 240, null, 360);
 
-        AddMeltDouble(sb, WelcomeLogo, "Opacity", 1, 0, 1400, Motion.Standard(), 200);
-        AddMeltDouble(sb, WelcomeTitleGroup, "Opacity", 1, 0, 1400, Motion.Standard(), 200);
-        AddMeltDouble(sb, WelcomeSubtitle, "Opacity", 1, 0, 1400, Motion.Standard(), 200);
-        AddMeltDouble(sb, WelcomeHintGroup, "Opacity", 1, 0, 1400, Motion.Standard(), 200);
-        AddMeltDouble(sb, WelcomeVersionBadge, "Opacity", 0.55, 0, 1400, Motion.Standard(), 200);
+
+        AddMeltDouble(sb, WelcomeLogo, "Opacity", WelcomeLogo.Opacity, 0, 1400, Motion.Standard(), 200);
+        AddMeltDouble(sb, WelcomeTitleGroup, "Opacity", WelcomeTitleGroup.Opacity, 0, 1400, Motion.Standard(), 200);
+        AddMeltDouble(sb, WelcomeSubtitle, "Opacity", WelcomeSubtitle.Opacity, 0, 1400, Motion.Standard(), 200);
+        AddMeltDouble(sb, WelcomeHintGroup, "Opacity", WelcomeHintGroup.Opacity, 0, 1400, Motion.Standard(), 200);
+        AddMeltDouble(sb, WelcomeVersionBadge, "Opacity", WelcomeVersionBadge.Opacity, 0, 1400, Motion.Standard(), 200);
         AddMeltDouble(sb, WelcomeMeltLayer, "Opacity", 1, 0, 300, Motion.Decelerate(), 1600);
 
 
@@ -4228,14 +4321,17 @@ public void BeginUpdateExit()
         switch (cmd)
         {
             case "new_memo":
+                if (!IsTabVisible("Memo")) { RefuseHiddenTabAction("Memo"); break; }
                 { var (t, n) = ResolveNavTarget("Memo"); NavigateToPage(t); UpdateNavSelection(n); }
                 _memoPage?.OpenNewEntryDialog();
                 break;
             case "new_todo":
+                if (!IsTabVisible("Plan")) { RefuseHiddenTabAction("Plan"); break; }
                 { var (t, n) = ResolveNavTarget("Plan"); NavigateToPage(t); UpdateNavSelection(n); }
                 _planPage?.ShowNewItemDialog(App.GetString("Plan_Todo_NewTitle"));
                 break;
             case "new_note":
+                if (!IsTabVisible("Plan")) { RefuseHiddenTabAction("Plan"); break; }
                 { var (t, n) = ResolveNavTarget("Plan"); NavigateToPage(t); UpdateNavSelection(n); }
                 _planPage?.ShowNewNoteDialog();
                 break;
@@ -5015,7 +5111,7 @@ public void BeginUpdateExit()
     private void SealGuideImport_Click(object sender, RoutedEventArgs e)
     {
         EnterSealShell(skipGate: true);
-        _sealPage?.ShowSealImportDialog();
+        _ = _sealPage?.ShowSealImportDialogAsync();
     }
 
     private void SealGuideSkip_Click(object sender, RoutedEventArgs e)
@@ -6084,6 +6180,10 @@ public void BeginUpdateExit()
     {
 
 
+        if (_trashChanged && ReferenceEquals(RootFrame.Content, _trashPage))
+            InvalidateTrashStaleTabs();
+
+
         _diaryEditorPage ??= new DiaryEditorPage();
         _diaryEditorPage.LoadDiary(diary, newFormat);
 
@@ -6537,6 +6637,7 @@ public void BeginUpdateExit()
         _corruptHideSb?.Stop();
         _corruptHideSb = null;
         _animCorruptHide = false;
+        IsStoreDialogUp = true;
         StoreCorruptDialogTransform.ScaleX = 0.94; StoreCorruptDialogTransform.ScaleY = 0.94; StoreCorruptDialogTransform.TranslateY = 24;
         StoreCorruptDialog.Opacity = 0;
         StoreCorruptOverlay.Visibility = Visibility.Visible; DialogUi.RegisterDialogClamp((Grid)Content, _dialogMap, StoreCorruptOverlay, StoreCorruptDialog, _dialogWidthFit);
@@ -6563,6 +6664,7 @@ public void BeginUpdateExit()
             _animCorruptHide = false;
             if (!ReferenceEquals(_corruptHideSb, sb)) return;
             _corruptHideSb = null;
+            IsStoreDialogUp = false;
             StoreCorruptOverlay.Visibility = Visibility.Collapsed;
         };
         sb.Begin();
@@ -6585,7 +6687,10 @@ public void BeginUpdateExit()
 
 
 
-            try { await System.Threading.Tasks.Task.Run(() => AutoBackupService.CreateSnapshot(isManual: true)); } catch { }
+
+
+
+            try { await System.Threading.Tasks.Task.Run(() => AutoBackupService.PreserveRawForRecovery()); } catch { }
 
 
 

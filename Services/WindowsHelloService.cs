@@ -27,11 +27,13 @@ public static class WindowsHelloService
     }
 
 
+
+
     public static bool Enable(string password)
     {
+        if (IsEnabled()) return true;
         try
         {
-            Disable();
             var vault = new PasswordVault();
             vault.Add(new PasswordCredential(Resource, UserName, password));
             return true;
@@ -40,24 +42,45 @@ public static class WindowsHelloService
     }
 
 
-    public static void Disable()
+
+    public static bool Disable()
     {
         try
         {
             var vault = new PasswordVault();
+            var ok = true;
             foreach (var c in vault.FindAllByResource(Resource))
                 if (c.UserName == UserName)
                 {
-                    try { c.RetrievePassword(); } catch { }
-                    vault.Remove(c);
+                    try { c.RetrievePassword(); }
+                    catch { ok = false; continue; }
+                    try { vault.Remove(c); }
+                    catch { ok = false; }
                 }
+            return ok;
         }
-        catch { }
+        catch { return false; }
     }
 
 
 
-    public static bool Update(string newPassword) => Enable(newPassword);
+
+    public static bool Update(string newPassword)
+    {
+        var old = TryGetPassword();
+        if (!Disable()) return false;
+        try
+        {
+            new PasswordVault().Add(new PasswordCredential(Resource, UserName, newPassword));
+            return true;
+        }
+        catch
+        {
+
+            if (old != null) { try { new PasswordVault().Add(new PasswordCredential(Resource, UserName, old)); } catch { } }
+            return false;
+        }
+    }
 
 
     public static string? TryGetPassword()

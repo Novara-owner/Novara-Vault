@@ -573,7 +573,7 @@
               HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
             <Grid x:Name="SealConflictScrim" Background="#2E000000" Tapped="SealConflictScrim_Tapped" />
             <Border x:Name="SealConflictDialog" HorizontalAlignment="Center" VerticalAlignment="Center"
-                    Width="440" CornerRadius="24"
+                    Width="600" CornerRadius="24"
                     Background="{ThemeResource AppDialogBgBrush}"
                     BorderBrush="{ThemeResource AppDialogBorderBrush}"
                     BorderThickness="1" Opacity="0">
@@ -615,13 +615,13 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Button x:Name="SealConflictCancelButton" Grid.Column="0"
-                                Width="120" Height="40" CornerRadius="10" FontSize="14"
+                                Width="160" Height="40" CornerRadius="10" FontSize="14"
                                 Style="{StaticResource NovaraOutlineButtonStyle}" Click="SealConflictCancel_Click" />
                         <Button x:Name="SealConflictAutoButton" Grid.Column="1" HorizontalAlignment="Center"
-                                Width="120" Height="40" CornerRadius="10" FontSize="14"
+                                Width="160" Height="40" CornerRadius="10" FontSize="14"
                                 Style="{StaticResource NovaraOutlineButtonStyle}" Click="SealConflictAuto_Click" />
                         <Button x:Name="SealConflictRenameButton" Grid.Column="2"
-                                Width="120" Height="40" CornerRadius="10" FontSize="14"
+                                Width="160" Height="40" CornerRadius="10" FontSize="14"
                                 Style="{StaticResource NovaraPrimaryButtonStyle}" Click="SealConflictRename_Click" />
                     </Grid>
                 </Grid>

@@ -82,6 +82,50 @@ public static class SyncKeyWrap
     }
 
 
+
+
+
+
+
+
+    private static bool TryDecodeFields(SyncKeyWrapRecord? record,
+        out byte[] salt, out byte[] nonce, out byte[] blob, out string error)
+    {
+        salt = Array.Empty<byte>();
+        nonce = Array.Empty<byte>();
+        blob = Array.Empty<byte>();
+        error = "";
+        if (record is null) { error = "keywrap record is null"; return false; }
+        if (string.IsNullOrEmpty(record.Salt) || string.IsNullOrEmpty(record.Nonce) || string.IsNullOrEmpty(record.Ct))
+        {
+            error = "keywrap record is incomplete";
+            return false;
+        }
+        try
+        {
+            salt = Convert.FromBase64String(record.Salt);
+            nonce = Convert.FromBase64String(record.Nonce);
+            blob = Convert.FromBase64String(record.Ct);
+        }
+        catch (FormatException) { error = "keywrap record contains invalid base64"; return false; }
+
+        if (salt.Length != SaltSize) { error = "keywrap salt must be 32 bytes"; return false; }
+        if (nonce.Length != NonceSize) { error = "keywrap nonce must be 12 bytes"; return false; }
+        if (blob.Length != SpaceKeyTextLength + TagSize) { error = "keywrap ciphertext has an unexpected length"; return false; }
+        return true;
+    }
+
+
+
+
+
+
+
+
+    public static bool TryValidateFields(SyncKeyWrapRecord? record, out string error)
+        => TryDecodeFields(record, out _, out _, out _, out error);
+
+
     public static SyncKeyWrapRecord Wrap(string spaceKeyBase64, string lockPassword)
         => WrapWith(spaceKeyBase64, lockPassword, RandomNumberGenerator.GetBytes(SaltSize), RandomNumberGenerator.GetBytes(NonceSize));
 
@@ -137,18 +181,9 @@ public static class SyncKeyWrap
             throw new InvalidDataException($"unsupported keywrap kdf: {record.Kdf}");
         if (record.Iter < 1000 || record.Iter > 5_000_000) throw new InvalidDataException("keywrap iteration count out of range");
 
-        byte[] salt, nonce, blob;
-        try
-        {
-            salt = Convert.FromBase64String(record.Salt);
-            nonce = Convert.FromBase64String(record.Nonce);
-            blob = Convert.FromBase64String(record.Ct);
-        }
-        catch (FormatException) { throw new InvalidDataException("keywrap record contains invalid base64"); }
 
-        if (salt.Length != SaltSize) throw new InvalidDataException("keywrap salt must be 32 bytes");
-        if (nonce.Length != NonceSize) throw new InvalidDataException("keywrap nonce must be 12 bytes");
-        if (blob.Length != SpaceKeyTextLength + TagSize) throw new InvalidDataException("keywrap ciphertext has an unexpected length");
+        if (!TryDecodeFields(record, out var salt, out var nonce, out var blob, out var fieldError))
+            throw new InvalidDataException(fieldError);
 
         var kek = Rfc2898DeriveBytes.Pbkdf2(lockPassword, salt, record.Iter, HashAlgorithmName.SHA256, SpaceKeySize);
         var plain = new byte[SpaceKeyTextLength];

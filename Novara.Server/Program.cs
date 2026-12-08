@@ -108,6 +108,18 @@ SyncHostSetup.UseHostPipeline(app, webRoot,
 
 app.MapSyncEndpoints();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
+
+
+
+
+
+_ = Task.Run(async () =>
+{
+    var sweeper = new PeriodicTimer(TimeSpan.FromMinutes(5));
+    while (await sweeper.WaitForNextTickAsync().ConfigureAwait(false))
+        service.SweepExpiredPendingChunks();
+});
+
 app.Run();
 return 0;
 

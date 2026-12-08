@@ -61,18 +61,29 @@ internal static class FilePicker
             var hr = dlg.Show(hwnd);
             if (hr == HR_CANCELLED) return null;
             if (hr != 0) Marshal.ThrowExceptionForHR(hr);
-            dlg.GetResult(out var item);
-            var path = ItemPath(item);
 
 
-
-            if (path != null && choices is { Length: > 0 }
-                && string.IsNullOrEmpty(System.IO.Path.GetExtension(path)))
+            IShellItem? item = null;
+            string? path;
+            try
             {
-                var selected = choices[0];
-                if (dlg.GetFileTypeIndex(out var typeIndex) == 0 && typeIndex >= 1 && typeIndex <= choices.Length)
-                    selected = choices[(int)typeIndex - 1];
-                if (selected.Extensions.Length > 0) path += selected.Extensions[0];
+                dlg.GetResult(out item);
+                path = ItemPath(item);
+
+
+
+                if (path != null && choices is { Length: > 0 }
+                    && string.IsNullOrEmpty(System.IO.Path.GetExtension(path)))
+                {
+                    var selected = choices[0];
+                    if (dlg.GetFileTypeIndex(out var typeIndex) == 0 && typeIndex >= 1 && typeIndex <= choices.Length)
+                        selected = choices[(int)typeIndex - 1];
+                    if (selected.Extensions.Length > 0) path += selected.Extensions[0];
+                }
+            }
+            finally
+            {
+                ReleaseCom(item);
             }
             return path;
         }

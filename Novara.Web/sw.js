@@ -1,5 +1,5 @@
 var CACHE_PREFIX = 'novara-web-shell-';
-var CACHE = CACHE_PREFIX + 'v38';
+var CACHE = CACHE_PREFIX + 'v40';
 var SCOPE = self.registration.scope;
 var SHELL_ORIGIN = new URL(SCOPE).origin;
 

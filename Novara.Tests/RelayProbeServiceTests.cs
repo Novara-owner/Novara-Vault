@@ -227,22 +227,32 @@ public class RelayProbeServiceTests
         }
     }
 
+
+
+    private static ProbeDataSet FiveQuestionDataSet()
+    {
+        var ds = ProbeDataSetLoader.Default();
+        ds.BenchmarkQuestions = ds.BenchmarkQuestions.Take(3).ToList();
+        ds.AdversarialBenchmarks = ds.AdversarialBenchmarks!.Take(2).ToList();
+        return ds;
+    }
+
     [Fact]
     public void SampleBenchmarkQuestions_LayeredDraw_BothTiersContribute()
     {
         var ds = ProbeDataSetLoader.Default();
         var (sampled, pool) = RelayProbeService.SampleBenchmarkQuestions(ds, 3, 2, new Random(42));
-        Assert.Equal(5, pool);
+        Assert.Equal(ds.BenchmarkQuestions.Count + ds.AdversarialBenchmarks!.Count, pool);
         Assert.Equal(5, sampled.Count);
-        Assert.Contains(sampled, q => q.Key == "strawberry");
-        Assert.Contains(sampled, q => q.Key == "adv-count");
+        Assert.Equal(3, sampled.Count(q => !q.Key.StartsWith("adv-")));
+        Assert.Equal(2, sampled.Count(q => q.Key.StartsWith("adv-")));
     }
 
     [Fact]
     public void SampleBenchmarkQuestions_Shortfalls_Tolerated()
     {
 
-        var ds = ProbeDataSetLoader.Default();
+        var ds = FiveQuestionDataSet();
         ds.AdversarialBenchmarks!.Clear();
         var (sampled, pool) = RelayProbeService.SampleBenchmarkQuestions(ds, 3, 2, new Random(7));
         Assert.Equal(3, pool);
@@ -261,20 +271,20 @@ public class RelayProbeServiceTests
     [Fact]
     public void SampleBenchmarkQuestions_PoolLargerThanK_TakesExactlyK()
     {
-        var ds = ProbeDataSetLoader.Default();
+        var ds = FiveQuestionDataSet();
         for (int i = 0; i < 6; i++)
             ds.BenchmarkQuestions.Add(new BenchmarkQuestion { Key = "extra" + i, Prompt = "p", Expected = "1" });
         var (sampled, pool) = RelayProbeService.SampleBenchmarkQuestions(ds, 3, 2, new Random(11));
         Assert.Equal(11, pool);
         Assert.Equal(5, sampled.Count);
-        Assert.Equal(3, sampled.Count(q => q.Key.StartsWith("strawberry") || q.Key.StartsWith("extra") || q.Key == "compare" || q.Key == "math"));
+        Assert.Equal(3, sampled.Count(q => !q.Key.StartsWith("adv-")));
         Assert.Equal(2, sampled.Count(q => q.Key.StartsWith("adv-")));
     }
 
     [Fact]
     public void SampleBenchmarkQuestions_DifferentSeeds_DrawDifferentSubsets()
     {
-        var ds = ProbeDataSetLoader.Default();
+        var ds = FiveQuestionDataSet();
         for (int i = 0; i < 6; i++)
             ds.BenchmarkQuestions.Add(new BenchmarkQuestion { Key = "extra" + i, Prompt = "p", Expected = "1" });
         var keysOf = new Random[] { new Random(42), new Random(43) }
@@ -344,6 +354,32 @@ public class RelayProbeServiceTests
 
     private static string[] All(params string[] keys) => keys;
 
+    [Fact]
+    public async System.Threading.Tasks.Task ProbeAsync_FinishReasonLength_DowngradesCapabilityProbes()
+    {
+
+
+        var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                "{\"model\":\"o3-mini\",\"choices\":[{\"message\":{\"content\":\"\"},\"finish_reason\":\"length\"}]}",
+                Encoding.UTF8, "application/json")
+        });
+
+        var report = await RelayProbeService.ProbeAsync("https://api.test.com", "sk-test", "o3-mini", handler: handler);
+        var byKey = report.Probes.ToDictionary(p => p.Key);
+
+        Assert.Equal(ProbeVerdict.Skip, byKey["benchmark"].Verdict);
+        Assert.Equal(ProbeVerdict.Warn, byKey["format"].Verdict);
+        Assert.Equal(ProbeVerdict.Warn, byKey["tool"].Verdict);
+    }
+
+    [Fact]
+    public void ComputeOutputBudget_ReasoningModel_GetsHeadroom()
+    {
+        Assert.True(RelayProbeService.ComputeOutputBudget(5, true) > RelayProbeService.ComputeOutputBudget(5));
+    }
+
     private sealed class StubHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
@@ -400,13 +436,120 @@ public class RelayProbeServiceTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(ChatJson(content), Encoding.UTF8, "application/json") };
         });
 
-        var report = await RelayProbeService.ProbeAsync("https://api.test.com", "sk-test", "gpt-4o", handler: handler);
+
+        var report = await RelayProbeService.ProbeAsync("https://api.test.com", "sk-test", "gpt-4o", handler: handler, dataSet: FiveQuestionDataSet());
 
         Assert.True(report.Reachable);
         Assert.Equal(8, report.Probes.Count);
         Assert.All(report.Probes, p => Assert.Equal(ProbeVerdict.Pass, p.Verdict));
         Assert.Equal(100.0, report.Score);
         Assert.Equal("trusted", report.Verdict);
+    }
+
+
+
+    [Fact]
+    public async Task ProbeAsync_BenchmarkFailedQuestionsDentTheScore()
+    {
+        var handler = new StubHandler(req =>
+        {
+            if (req.Method != HttpMethod.Post) return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("{}") };
+            var prompt = ExtractPrompt(req);
+            if (prompt.Contains("strawberry")) return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(ChatJson("3"), Encoding.UTF8, "application/json") };
+            if (prompt.Contains("collaboration") || prompt.Contains("quick brown fox") || prompt.Contains("9.11") || prompt.Contains("24 * 7"))
+                return new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("{\"error\":{\"message\":\"boom\"}}", Encoding.UTF8, "application/json") };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(ChatJson("3"), Encoding.UTF8, "application/json") };
+        });
+
+        var report = await RelayProbeService.ProbeAsync("https://api.test.com", "sk-test", "gpt-4o", handler: handler, dataSet: FiveQuestionDataSet());
+        var bench = report.Probes.Single(p => p.Key == "benchmark");
+
+        Assert.Equal(ProbeVerdict.Fail, bench.Verdict);
+    }
+
+
+
+    [Fact]
+    public async Task ProbeAsync_RateLimited_StopsRemainingProbesAndReportsIt()
+    {
+        int calls = 0;
+        var handler = new StubHandler(req =>
+        {
+            calls++;
+            if (req.Method != HttpMethod.Post) return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("{}") };
+            var prompt = ExtractPrompt(req);
+            if (prompt.StartsWith("只回复"))
+            {
+                var limited = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+                limited.Headers.TryAddWithoutValidation("Retry-After", "0");
+                limited.Content = new StringContent(
+                    "{\"error\":{\"message\":\"Channel rate limit reached for model\",\"code\":\"rate_limit_exceeded\"}}",
+                    Encoding.UTF8, "application/json");
+                return limited;
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(ChatJson("3"), Encoding.UTF8, "application/json"),
+            };
+        });
+
+        var report = await RelayProbeService.ProbeAsync("https://api.test.com", "sk-test", "gpt-4o", handler: handler);
+        var byKey = report.Probes.ToDictionary(p => p.Key);
+
+        Assert.Equal("rate-limited", report.Detail);
+        Assert.Equal(ProbeVerdict.Skip, byKey["format"].Verdict);
+        Assert.Equal("rate-limited", byKey["format"].Summary);
+        Assert.Equal("rate-limited", byKey["billing"].Summary);
+        Assert.Equal("rate-limited", byKey["tool"].Summary);
+        Assert.Equal("rate-limited", byKey["injection"].Summary);
+        Assert.Equal("rate-limited", byKey["poisoning"].Summary);
+        Assert.Equal("rate-limited", byKey["truncation"].Summary);
+
+        Assert.Equal(9, calls);
+    }
+
+
+
+    [Theory]
+    [InlineData("gpt-4o", 400, "This model does not support chat completions", true)]
+    [InlineData("gpt-4o", 404, "not a chat model", true)]
+    [InlineData("dall-e-3", 400, "invalid request", true)]
+    [InlineData("gpt-4o", 400, "invalid request", false)]
+    [InlineData("gpt-4o", 429, "rate_limit_exceeded", false)]
+    [InlineData("gpt-4o", 200, "ok", false)]
+    public void IsUnsupportedChatModel_ClassifiesDedicatedModels(string model, int status, string detail, bool expected)
+    {
+        var gate = new ApiChatResult { HttpStatus = status, Detail = detail, Ok = status == 200 };
+        Assert.Equal(expected, RelayProbeService.IsUnsupportedChatModel(model, gate));
+    }
+
+    [Fact]
+    public async Task ProbeAsync_UnsupportedChatModel_ReturnsDedicatedVerdict()
+    {
+        int calls = 0;
+        var handler = new StubHandler(_ =>
+        {
+            calls++;
+            return new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent(
+                    "{\"error\":{\"message\":\"This model does not support chat completions\",\"type\":\"invalid_request_error\"}}",
+                    Encoding.UTF8, "application/json"),
+            };
+        });
+
+        var report = await RelayProbeService.ProbeAsync("https://api.test.com", "sk-test", "dall-e-3", handler: handler);
+
+        Assert.Equal(RelayProbeService.VerdictUnsupported, report.Verdict);
+        Assert.Equal("unsupported-model", report.Detail);
+        Assert.True(report.Reachable);
+        Assert.Equal(8, report.Probes.Count);
+        Assert.All(report.Probes, p =>
+        {
+            Assert.Equal(ProbeVerdict.Skip, p.Verdict);
+            Assert.Equal("unsupported-model", p.Summary);
+        });
+        Assert.Equal(1, calls);
     }
 
     [Fact]
@@ -472,7 +615,7 @@ public class RelayProbeServiceTests
             return ChatJsonReporting("hi", completion);
         });
 
-        var report = await RelayProbeService.ProbeAsync("https://api.test.com", "sk-test", "gpt-4o", handler: handler);
+        var report = await RelayProbeService.ProbeAsync("https://api.test.com", "sk-test", "gpt-4o", handler: handler, dataSet: FiveQuestionDataSet());
 
         Assert.Equal(8, report.Probes.Count);
         Assert.DoesNotContain(report.Probes, p => p.Summary == "token-budget");
@@ -717,7 +860,7 @@ public class RelayProbeServiceTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(ChatJson(content), Encoding.UTF8, "application/json") };
         });
 
-        var report = await RelayProbeService.ProbeAsync("https://api.test.com", "sk-test", "gpt-4o", handler: handler);
+        var report = await RelayProbeService.ProbeAsync("https://api.test.com", "sk-test", "gpt-4o", handler: handler, dataSet: FiveQuestionDataSet());
 
         Assert.True(report.Reachable);
         Assert.All(report.Probes, p => Assert.True(p.Evidence.Length <= RelayProbeService.MaxEvidenceChars + 1,

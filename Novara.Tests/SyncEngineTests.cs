@@ -341,6 +341,41 @@ public class SyncEngineTests : IAsyncLifetime
         Assert.Equal(0, joinerState.LastSeenVersion);
     }
 
+
+
+
+    [Fact]
+    public async Task Pull_V4WholeDatabaseContainer_AppliesWithoutFalseEditGuard()
+    {
+        var publisher = await NewDeviceAsync();
+        var pubStore = NewStore("pub4.novadb");
+        AddMemo(pubStore, "v4-entry");
+
+
+        var payload = SyncPayloadApplier.BuildPayloadJson(pubStore.Database);
+        var envelope = new SyncEnvelope
+        {
+            Space = publisher.SpaceId,
+            Version = 1,
+            Base = 0,
+            Device = publisher.DeviceId,
+            Ts = SyncEnvelopeCodec.UtcStamp(Now),
+            Payload = Convert.ToBase64String(SyncContainer.Seal(payload, publisher.SpaceKey, SyncContainer.NewVersionSalt())),
+        };
+        SyncEnvelopeCodec.Seal(envelope, publisher.SpaceKey);
+        var put = await publisher.Client.PutDataAsync(SyncEnvelopeCodec.Serialize(envelope), 0);
+        Assert.True(put.Success, put.Message);
+
+        var joiner = await JoinAsync(publisher, "laptop");
+        var joinerStore = NewStore("joiner4.novadb");
+        var joinerState = NewState(joiner);
+        var outcome = await SyncEngine.PullAsync(joinerStore, joinerState, joiner.SpaceKey, joiner.Client, Now);
+
+        Assert.Equal(SyncRoundStatus.Pull, outcome.Status);
+        Assert.Contains(joinerStore.Database.MemoEntries, e => e.Name == "v4-entry");
+        Assert.Equal(1, joinerState.BaseVersion);
+    }
+
     [Fact]
     public async Task ForcePush_RebasesOntoTheLiveVersion_AndKeepsTheOverwrittenOneAsAConflict()
     {

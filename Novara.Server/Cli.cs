@@ -314,7 +314,8 @@ public static class Cli
 
             else if (positional is null && args[i].StartsWith('-') && args[i].Length >= 20 && SpaceService.IsSafeSpaceId(args[i]))
                 positional = args[i];
-            else if (args[i].StartsWith("--", StringComparison.Ordinal) || positional is not null)
+
+            else if (args[i].StartsWith('-') || positional is not null)
                 unknown.Add(args[i]);
             else
                 positional = args[i];

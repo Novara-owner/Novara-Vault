@@ -26,6 +26,11 @@ public static class AutoBackupService
     private static DispatcherTimer? _timer;
 
 
+
+
+    private static readonly object _snapshotGate = new();
+
+
     private static string? _lastPreRestoreSnapshot;
 
 
@@ -147,6 +152,12 @@ public static class AutoBackupService
     }
 
 
+
+
+
+    private static readonly object _manifestGate = new();
+
+
     private static void AppendManifestEntry(string snapshotPath)
     {
         try
@@ -164,11 +175,17 @@ public static class AutoBackupService
             var name = Path.GetFileName(snapshotPath);
             var entry = new SnapshotManifestEntry(name, sha, new FileInfo(snapshotPath).Length, secSha, secSize,
                 name.StartsWith(ManualPrefix, StringComparison.OrdinalIgnoreCase), DateTime.UtcNow.ToString("O"));
-            Directory.CreateDirectory(BackupDir);
-            File.AppendAllText(ManifestPath, JsonSerializer.Serialize(entry) + Environment.NewLine);
+            lock (_manifestGate)
+            {
+                Directory.CreateDirectory(BackupDir);
+                File.AppendAllText(ManifestPath, JsonSerializer.Serialize(entry) + Environment.NewLine);
+            }
         }
         catch { }
     }
+
+
+
 
 
 
@@ -188,7 +205,12 @@ public static class AutoBackupService
                     if (e != null && string.Equals(e.File, fileName, StringComparison.OrdinalIgnoreCase))
                         found = (e.Sha256, e.SecuritySha256);
                 }
-                catch { }
+                catch
+                {
+
+
+                    return (null, null, false);
+                }
             }
             return (found.Item1, found.Item2, true);
         }
@@ -196,26 +218,35 @@ public static class AutoBackupService
     }
 
 
+
+
+
     private static void RemoveManifestEntries(IEnumerable<string> fileNames)
     {
         try
         {
             if (!File.Exists(ManifestPath)) return;
-            var remove = new HashSet<string>(fileNames, StringComparer.OrdinalIgnoreCase);
-            var kept = new List<string>();
-            foreach (var line in File.ReadLines(ManifestPath))
+
+
+            lock (_manifestGate)
             {
-                if (string.IsNullOrWhiteSpace(line)) continue;
-                string? file = null;
-                try { file = JsonSerializer.Deserialize<SnapshotManifestEntry>(line)?.File; }
-                catch { }
-                if (file == null || !remove.Contains(file)) kept.Add(line);
+                var remove = new HashSet<string>(fileNames, StringComparer.OrdinalIgnoreCase);
+                var kept = new List<string>();
+                foreach (var line in File.ReadLines(ManifestPath))
+                {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    string? file = null;
+                    try { file = JsonSerializer.Deserialize<SnapshotManifestEntry>(line)?.File; }
+                    catch { }
+                    if (file == null) continue;
+                    if (!remove.Contains(file)) kept.Add(line);
+                }
+
+
+                var tmp = ManifestPath + ".tmp";
+                File.WriteAllLines(tmp, kept);
+                File.Move(tmp, ManifestPath, overwrite: true);
             }
-
-
-            var tmp = ManifestPath + ".tmp";
-            File.WriteAllLines(tmp, kept);
-            File.Move(tmp, ManifestPath, overwrite: true);
         }
         catch { }
     }
@@ -285,6 +316,14 @@ public static class AutoBackupService
     public static string? CreateSnapshot(bool isManual, string? keepAliveName = null)
     {
         string? path = null;
+
+
+        string? dataTmp = null;
+        string? secPath = null;
+        string? secTmp = null;
+        bool dataPublished = false;
+        bool secPublished = false;
+        System.Threading.Monitor.Enter(_snapshotGate);
         try
         {
             if (!File.Exists(DataFilePath)) return null;
@@ -352,8 +391,13 @@ public static class AutoBackupService
 
 
 
-            var dataTmp = path + ".tmp";
-            File.Copy(DataFilePath, dataTmp, overwrite: false);
+            dataTmp = path + ".tmp";
+
+
+            lock (NovaraStore.DataFileLock)
+            {
+                File.Copy(DataFilePath, dataTmp, overwrite: false);
+            }
 
 
 
@@ -361,13 +405,15 @@ public static class AutoBackupService
 
             if (encryptionFlag == FlagEncrypted && File.Exists(PasswordService.SecurityFilePath))
             {
-                var secPath = SecurityPairPath(path);
-                var secTmp = secPath + ".tmp";
+                secPath = SecurityPairPath(path);
+                secTmp = secPath + ".tmp";
                 File.Copy(PasswordService.SecurityFilePath, secTmp, overwrite: false);
                 File.Move(secTmp, secPath);
+                secPublished = true;
                 try { File.SetAttributes(secPath, FileAttributes.Hidden); } catch { }
             }
             File.Move(dataTmp, path);
+            dataPublished = true;
 
 
 
@@ -384,18 +430,83 @@ public static class AutoBackupService
 
 
 
+
+
             NoteAutoFailure(isManual, AutoFailureIo);
             CrashLogger.LogNote("AutoBackupService.CreateSnapshot", ex.Message);
-            DeleteQuietly(path);
-            DeleteQuietly(path + ".tmp");
-
-
-            if (path != null)
-            {
-                DeleteQuietly(SecurityPairPath(path));
-                DeleteQuietly(SecurityPairPath(path) + ".tmp");
-            }
+            if (dataTmp != null) DeleteQuietly(dataTmp);
+            if (secTmp != null) DeleteQuietly(secTmp);
+            if (dataPublished) DeleteQuietly(path);
+            if (secPublished && secPath != null) DeleteQuietly(secPath);
             return null;
+        }
+        finally
+        {
+            System.Threading.Monitor.Exit(_snapshotGate);
+        }
+    }
+
+
+
+
+
+    public static string? PreserveRawForRecovery()
+    {
+        string? path = null;
+        string? dataTmp = null;
+        string? secPath = null;
+        string? secTmp = null;
+        bool dataPublished = false;
+        bool secPublished = false;
+        System.Threading.Monitor.Enter(_snapshotGate);
+        try
+        {
+            if (!File.Exists(DataFilePath)) return null;
+            Directory.CreateDirectory(BackupDir);
+            path = Path.Combine(BackupDir, $"{ManualPrefix}{DateTime.Now:yyyyMMddHHmmss}.novadb");
+            int n = 1;
+            while (File.Exists(path))
+                path = Path.Combine(BackupDir, $"{ManualPrefix}{DateTime.Now:yyyyMMddHHmmss}-{n++}.novadb");
+
+            dataTmp = path + ".tmp";
+            lock (NovaraStore.DataFileLock)
+            {
+                File.Copy(DataFilePath, dataTmp, overwrite: false);
+            }
+            if (File.Exists(PasswordService.SecurityFilePath))
+            {
+                try
+                {
+                    secPath = SecurityPairPath(path);
+                    secTmp = secPath + ".tmp";
+                    File.Copy(PasswordService.SecurityFilePath, secTmp, overwrite: false);
+                    File.Move(secTmp, secPath);
+                    secPublished = true;
+                    try { File.SetAttributes(secPath, FileAttributes.Hidden); } catch { }
+                }
+                catch {  }
+            }
+            File.Move(dataTmp, path);
+            dataPublished = true;
+            try { File.SetLastWriteTime(path, DateTime.Now); } catch { }
+            try { File.SetAttributes(path, FileAttributes.Hidden); } catch { }
+            CrashLogger.LogNote("AutoBackupService.PreserveRawForRecovery",
+                "preserved raw corrupt data bytes for post-rebuild salvage: " + Path.GetFileName(path));
+            return path;
+        }
+        catch (Exception ex)
+        {
+
+            CrashLogger.LogNote("AutoBackupService.PreserveRawForRecovery", ex.Message);
+            if (dataTmp != null) DeleteQuietly(dataTmp);
+            if (secTmp != null) DeleteQuietly(secTmp);
+            if (dataPublished) DeleteQuietly(path);
+            if (secPublished && secPath != null) DeleteQuietly(secPath);
+            return null;
+        }
+        finally
+        {
+            System.Threading.Monitor.Exit(_snapshotGate);
         }
     }
 
@@ -502,6 +613,7 @@ public static class AutoBackupService
     public static (int Deleted, int Failed) ClearAll()
     {
         int deleted = 0, failed = 0;
+        System.Threading.Monitor.Enter(_snapshotGate);
         try
         {
             if (!Directory.Exists(BackupDir)) return (0, 0);
@@ -529,6 +641,10 @@ public static class AutoBackupService
             try { File.Delete(ManifestPath); } catch { }
         }
         catch { }
+        finally
+        {
+            System.Threading.Monitor.Exit(_snapshotGate);
+        }
         return (deleted, failed);
     }
 
@@ -540,6 +656,7 @@ public static class AutoBackupService
 
     public static (bool Ok, string? ErrorKey) Restore(string snapshotFileName)
     {
+        System.Threading.Monitor.Enter(_snapshotGate);
         try
         {
 
@@ -648,8 +765,15 @@ public static class AutoBackupService
             }
             return ok ? (true, null) : (false, "Store_Err_IoFail");
         }
-        catch { return (false, "Store_Err_IoFail"); }
-        finally { _activeRestoreTarget = null; }
+        catch
+        {
+
+
+
+            App.Store?.SetSuppressSave(false);
+            return (false, "Store_Err_IoFail");
+        }
+        finally { _activeRestoreTarget = null; System.Threading.Monitor.Exit(_snapshotGate); }
     }
 
 
@@ -777,7 +901,7 @@ public static class AutoBackupService
         }
     }
 
-    private static void WriteRestoreJournal(string stage, bool hadData, bool hadSec)
+    private static bool WriteRestoreJournal(string stage, bool hadData, bool hadSec)
     {
         try
         {
@@ -789,12 +913,15 @@ public static class AutoBackupService
             File.WriteAllText(tmp, stage + "|" + (hadData ? "1" : "0") + "|" + (hadSec ? "1" : "0"));
             try { File.SetAttributes(tmp, FileAttributes.Normal); } catch { }
             File.Move(tmp, journal, overwrite: true);
+            return true;
         }
         catch (Exception ex)
         {
 
 
+
             CrashLogger.LogNote("AutoBackupService.WriteRestoreJournal", ex.Message);
+            return false;
         }
     }
 
@@ -854,17 +981,35 @@ public static class AutoBackupService
         try
         {
 
-            if (hadData) File.Copy(DataFilePath, rollbackData, overwrite: true);
-            if (hadSec) File.Copy(PasswordService.SecurityFilePath, rollbackSec, overwrite: true);
-            WriteRestoreJournal("prepared", hadData, hadSec);
 
 
-            File.Copy(snapshotPath, tmpPath, overwrite: true);
-            try { File.SetAttributes(tmpPath, FileAttributes.Normal); } catch { }
-            if (snapshotEncrypted)
+
+
+            lock (NovaraStore.DataFileLock)
             {
-                File.Copy(secPair, tmpSec, overwrite: true);
-                try { File.SetAttributes(tmpSec, FileAttributes.Normal); } catch { }
+
+                if (hadData) File.Copy(DataFilePath, rollbackData, overwrite: true);
+                if (hadSec) File.Copy(PasswordService.SecurityFilePath, rollbackSec, overwrite: true);
+            }
+
+
+            if (!WriteRestoreJournal("prepared", hadData, hadSec))
+            {
+                CrashLogger.LogNote("AutoBackupService.OverwriteWithSnapshot",
+                    "restore aborted: the restore journal could not be written (prepared)");
+                return false;
+            }
+
+
+            lock (NovaraStore.DataFileLock)
+            {
+                File.Copy(snapshotPath, tmpPath, overwrite: true);
+                try { File.SetAttributes(tmpPath, FileAttributes.Normal); } catch { }
+                if (snapshotEncrypted)
+                {
+                    File.Copy(secPair, tmpSec, overwrite: true);
+                    try { File.SetAttributes(tmpSec, FileAttributes.Normal); } catch { }
+                }
             }
 
 
@@ -872,25 +1017,37 @@ public static class AutoBackupService
 
 
 
-            if (File.Exists(DataFilePath))
+            lock (NovaraStore.DataFileLock)
             {
-                try { File.SetAttributes(DataFilePath, FileAttributes.Normal); } catch { }
+                if (File.Exists(DataFilePath))
+                {
+                    try { File.SetAttributes(DataFilePath, FileAttributes.Normal); } catch { }
+                }
+                File.Move(tmpPath, DataFilePath, true);
+                try { File.SetAttributes(DataFilePath, FileAttributes.Hidden | FileAttributes.ReadOnly); } catch { }
             }
-            File.Move(tmpPath, DataFilePath, true);
-            try { File.SetAttributes(DataFilePath, FileAttributes.Hidden | FileAttributes.ReadOnly); } catch { }
-            WriteRestoreJournal("data-moved", hadData, hadSec);
-            if (snapshotEncrypted)
+
+
+            if (!WriteRestoreJournal("data-moved", hadData, hadSec))
+                throw new IOException("restore journal write failed at stage 'data-moved' - rolling back");
+            lock (NovaraStore.DataFileLock)
             {
-                if (hadSec) File.SetAttributes(PasswordService.SecurityFilePath, FileAttributes.Normal);
-                File.Move(tmpSec, PasswordService.SecurityFilePath, true);
-                try { File.SetAttributes(PasswordService.SecurityFilePath, FileAttributes.Hidden); } catch { }
+                if (snapshotEncrypted)
+                {
+                    if (hadSec) File.SetAttributes(PasswordService.SecurityFilePath, FileAttributes.Normal);
+                    File.Move(tmpSec, PasswordService.SecurityFilePath, true);
+                    try { File.SetAttributes(PasswordService.SecurityFilePath, FileAttributes.Hidden); } catch { }
+                }
+                else if (hadSec)
+                {
+                    File.SetAttributes(PasswordService.SecurityFilePath, FileAttributes.Normal);
+                    File.Delete(PasswordService.SecurityFilePath);
+                }
             }
-            else if (hadSec)
-            {
-                File.SetAttributes(PasswordService.SecurityFilePath, FileAttributes.Normal);
-                File.Delete(PasswordService.SecurityFilePath);
-            }
-            WriteRestoreJournal("committed", hadData, hadSec);
+
+
+            if (!WriteRestoreJournal("committed", hadData, hadSec))
+                throw new IOException("restore journal write failed at stage 'committed' - rolling back");
             return true;
         }
         catch
@@ -898,28 +1055,33 @@ public static class AutoBackupService
 
 
 
+
+
             try
             {
-                if (hadData && File.Exists(rollbackData))
+                lock (NovaraStore.DataFileLock)
                 {
+                    if (hadData && File.Exists(rollbackData))
+                    {
 
 
-                    try { File.SetAttributes(DataFilePath, FileAttributes.Normal); } catch { }
-                    File.Copy(rollbackData, DataFilePath, overwrite: true);
-                    try { File.SetAttributes(DataFilePath, FileAttributes.Hidden | FileAttributes.ReadOnly); } catch { }
-                }
-                if (hadSec && File.Exists(rollbackSec))
-                {
-                    File.Copy(rollbackSec, PasswordService.SecurityFilePath, overwrite: true);
-                    try { File.SetAttributes(PasswordService.SecurityFilePath, FileAttributes.Hidden); } catch { }
-                }
-                if (!hadData)
-                {
+                        try { File.SetAttributes(DataFilePath, FileAttributes.Normal); } catch { }
+                        File.Copy(rollbackData, DataFilePath, overwrite: true);
+                        try { File.SetAttributes(DataFilePath, FileAttributes.Hidden | FileAttributes.ReadOnly); } catch { }
+                    }
+                    if (hadSec && File.Exists(rollbackSec))
+                    {
+                        File.Copy(rollbackSec, PasswordService.SecurityFilePath, overwrite: true);
+                        try { File.SetAttributes(PasswordService.SecurityFilePath, FileAttributes.Hidden); } catch { }
+                    }
+                    if (!hadData)
+                    {
 
 
 
-                    try { File.SetAttributes(DataFilePath, FileAttributes.Normal); } catch { }
-                    if (File.Exists(DataFilePath)) File.Delete(DataFilePath);
+                        try { File.SetAttributes(DataFilePath, FileAttributes.Normal); } catch { }
+                        if (File.Exists(DataFilePath)) File.Delete(DataFilePath);
+                    }
                 }
             }
             catch { rollbackIncomplete = true; }

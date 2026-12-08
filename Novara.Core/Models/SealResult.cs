@@ -38,6 +38,13 @@ public enum SealSealError
     IndexFailed,
 
 
+
+
+
+
+    IndexFull,
+
+
     SourceDeleteFailed,
 
 

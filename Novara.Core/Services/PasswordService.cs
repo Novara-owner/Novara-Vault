@@ -282,14 +282,44 @@ public static class PasswordService
     private static byte[] HashPasswordV2(string password, byte[] salt)
         => Rfc2898DeriveBytes.Pbkdf2(password, salt, CryptoService.CurrentIterations, HashAlgorithmName.SHA256, 32);
 
+
+
+
+    private enum LockoutLoadState { Loaded, NotExists, TransientError, Damaged }
+
+
+
+    private static LockoutLoadState LoadLockoutState(out LockoutFile? lf)
+    {
+        lf = null;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                if (!File.Exists(LockoutPath)) return LockoutLoadState.NotExists;
+                lf = JsonSerializer.Deserialize<LockoutFile>(File.ReadAllText(LockoutPath));
+                return lf == null ? LockoutLoadState.Damaged : LockoutLoadState.Loaded;
+            }
+            catch (Exception ex) when (attempt < 2 && (ex is IOException || ex is UnauthorizedAccessException))
+            {
+                Thread.Sleep(attempt == 0 ? 25 : 75);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return LockoutLoadState.TransientError;
+            }
+            catch
+            {
+                return LockoutLoadState.Damaged;
+            }
+        }
+    }
+
     private static LockoutFile? LoadLockout()
     {
-        try
-        {
-            if (!File.Exists(LockoutPath)) return null;
-            return JsonSerializer.Deserialize<LockoutFile>(File.ReadAllText(LockoutPath));
-        }
-        catch { return null; }
+
+
+        return LoadLockoutState(out var lf) == LockoutLoadState.Loaded ? lf : null;
     }
 
     private static void WriteLockout(LockoutFile lf)
@@ -349,8 +379,15 @@ public static class PasswordService
 
     public static bool IsLockedOut(out TimeSpan remaining)
     {
-        var lf = LoadLockout();
-        if (lf == null || lf.Until == default) { remaining = TimeSpan.Zero; return false; }
+        var state = LoadLockoutState(out var lf);
+        if (state is LockoutLoadState.TransientError or LockoutLoadState.Damaged)
+        {
+
+
+            remaining = LockoutDuration;
+            return true;
+        }
+        if (state == LockoutLoadState.NotExists || lf == null || lf.Until == default) { remaining = TimeSpan.Zero; return false; }
         remaining = CalcRemaining(lf);
 
 
@@ -361,8 +398,10 @@ public static class PasswordService
 
     public static TimeSpan GetRemainingLockout()
     {
-        var lf = LoadLockout();
-        if (lf == null || lf.Until == default) return TimeSpan.Zero;
+        var state = LoadLockoutState(out var lf);
+
+        if (state is LockoutLoadState.TransientError or LockoutLoadState.Damaged) return LockoutDuration;
+        if (state == LockoutLoadState.NotExists || lf == null || lf.Until == default) return TimeSpan.Zero;
         return CalcRemaining(lf);
     }
 
@@ -412,7 +451,10 @@ public static class PasswordService
 
     public static void SetFailCount(int count)
     {
-        var lf = LoadLockout() ?? new LockoutFile();
+        var state = LoadLockoutState(out var lf);
+
+        if (state is LockoutLoadState.TransientError or LockoutLoadState.Damaged) return;
+        lf ??= new LockoutFile();
         lf.FailCount = count;
         WriteLockout(lf);
     }
@@ -432,10 +474,23 @@ public static class PasswordService
 
     public static void RegisterFailedAttempt()
     {
-        var count = GetFailCount() + 1;
-        SetFailCount(count);
-        if (count >= MaxFailCount && IsLockoutEnabled())
-            SetLockoutUntil(DateTime.Now + LockoutDuration);
+        var state = LoadLockoutState(out var lf);
+        if (state is LockoutLoadState.TransientError or LockoutLoadState.Damaged)
+        {
+
+            return;
+        }
+        lf ??= new LockoutFile();
+        lf.FailCount += 1;
+        if (lf.FailCount >= MaxFailCount && lf.Enabled)
+        {
+
+            lf.Until = DateTime.Now + LockoutDuration;
+            lf.RemainingMs = (long)Math.Max(0, (lf.Until - DateTime.Now).TotalMilliseconds);
+            lf.TickAtLock = Environment.TickCount64;
+            lf.WallAtLockUtc = DateTime.UtcNow;
+        }
+        WriteLockout(lf);
     }
 
 

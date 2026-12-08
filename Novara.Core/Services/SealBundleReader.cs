@@ -160,7 +160,17 @@ public static class SealBundleReader
         if (fileLength != SealBundleWriter.HeaderSize + bodyLength + SealBundleWriter.TailSize)
             return (SealBundleReadStatus.Corrupt, null);
 
+
+
+
+
+
+
         var createdUtc = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(SealBundleWriter.CreatedUtcOffset, 8));
+        if (createdUtc < DateTimeOffset.MinValue.ToUnixTimeSeconds()
+            || createdUtc > DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+            createdUtc = 0;
+
         var appVersion = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(SealBundleWriter.AppVersionOffset, 4));
 
         return (SealBundleReadStatus.Ok, new SealBundlePeek(kind, itemCount, createdUtc, appVersion, indexLength));

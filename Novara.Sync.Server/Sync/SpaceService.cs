@@ -186,6 +186,7 @@ public sealed class SpaceService
     {
         var gate = _locks.GetOrAdd(spaceId, _ => new SemaphoreSlim(1, 1));
         gate.Wait();
+        var deleted = false;
         try
         {
             var space = _store.GetSpace(spaceId);
@@ -195,9 +196,37 @@ public sealed class SpaceService
 
             var summary = Summarise(space);
             _store.DeleteSpace(spaceId);
+
+            RemovePendingChunksForSpace(space.SpaceId);
+            deleted = true;
             return SyncResult<SpaceSummary>.Ok(summary);
         }
-        finally { gate.Release(); }
+        finally
+        {
+            gate.Release();
+
+
+            if (deleted) _locks.TryRemove(spaceId, out _);
+        }
+    }
+
+
+    private void RemovePendingChunksForSpace(string spaceId)
+    {
+        var prefix = spaceId + "/";
+        foreach (var key in _pendingChunks.Keys)
+            if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                _pendingChunks.TryRemove(key, out _);
+    }
+
+
+
+
+    public void SweepExpiredPendingChunks()
+    {
+        var cutoff = DateTime.UtcNow.AddMinutes(-10);
+        foreach (var entry in _pendingChunks)
+            if (entry.Value < cutoff) _pendingChunks.TryRemove(entry.Key, out _);
     }
 
 
@@ -276,6 +305,10 @@ public sealed class SpaceService
 
 
 
+    public long GetChunkBytes(string spaceId) => PhysicalChunkBytes(spaceId);
+
+
+
 
 
 
@@ -288,40 +321,55 @@ public sealed class SpaceService
 
 
 
-        var enrollKey = "enroll:" + spaceId + ":" + (callerAddress ?? "unknown");
-        if (_limiter.IsBlocked(enrollKey))
-            return SyncResult<NewDeviceCredentials>.Fail(SyncErrorCode.RateLimited, "too many failed attempts");
-
-        var space = _store.GetSpace(spaceId);
-        if (space is null) return SyncResult<NewDeviceCredentials>.Fail(SyncErrorCode.SpaceNotFound, "space not found");
-
-        if (!TokenAuth.Verify(enrollmentSecret, space.EnrollmentHash))
-        {
-            _limiter.RecordFailure(enrollKey);
-            return SyncResult<NewDeviceCredentials>.Fail(SyncErrorCode.Forbidden, "enrollment secret is not valid");
-        }
-
-        _limiter.Reset(enrollKey);
-
-        var device = new DeviceRecord
-        {
-            DeviceId = TokenAuth.NewDeviceId(),
-            Name = string.IsNullOrWhiteSpace(deviceName) ? "device" : deviceName.Trim(),
-            TokenHash = "",
-            CreatedAt = DateTime.UtcNow,
-        };
-        var token = TokenAuth.NewToken();
-        device.TokenHash = TokenAuth.Hash(token);
 
 
 
 
         var gate = _locks.GetOrAdd(spaceId, _ => new SemaphoreSlim(1, 1));
         gate.Wait();
-        try { _store.SaveDevice(spaceId, device); }
-        finally { gate.Release(); }
+        try
+        {
+            var space = _store.GetSpace(spaceId);
+            if (space is null)
+            {
 
-        return SyncResult<NewDeviceCredentials>.Ok(new NewDeviceCredentials(device.DeviceId, token));
+
+                var missingKey = "enroll:" + spaceId + ":" + (callerAddress ?? "unknown");
+                if (_limiter.IsBlocked(missingKey))
+                    return SyncResult<NewDeviceCredentials>.Fail(SyncErrorCode.RateLimited, "too many failed attempts");
+                _limiter.RecordFailure(missingKey);
+                return SyncResult<NewDeviceCredentials>.Fail(SyncErrorCode.SpaceNotFound, "space not found");
+            }
+
+
+            var enrollKey = "enroll:" + space.SpaceId + ":" + (callerAddress ?? "unknown");
+            if (_limiter.IsBlocked(enrollKey))
+                return SyncResult<NewDeviceCredentials>.Fail(SyncErrorCode.RateLimited, "too many failed attempts");
+
+            if (!TokenAuth.Verify(enrollmentSecret, space.EnrollmentHash))
+            {
+                _limiter.RecordFailure(enrollKey);
+                return SyncResult<NewDeviceCredentials>.Fail(SyncErrorCode.Forbidden, "enrollment secret is not valid");
+            }
+
+            _limiter.Reset(enrollKey);
+
+            var device = new DeviceRecord
+            {
+                DeviceId = TokenAuth.NewDeviceId(),
+                Name = string.IsNullOrWhiteSpace(deviceName) ? "device" : deviceName.Trim(),
+                TokenHash = "",
+                CreatedAt = DateTime.UtcNow,
+            };
+            var token = TokenAuth.NewToken();
+            device.TokenHash = TokenAuth.Hash(token);
+
+
+            _store.SaveDevice(space.SpaceId, device);
+
+            return SyncResult<NewDeviceCredentials>.Ok(new NewDeviceCredentials(device.DeviceId, token));
+        }
+        finally { gate.Release(); }
     }
 
 
@@ -367,16 +415,30 @@ public sealed class SpaceService
 
     public SyncResult<AuthContext> Authenticate(string spaceId, string? deviceId, string? token)
     {
-        if (_limiter.IsBlocked("auth:" + spaceId))
-            return SyncResult<AuthContext>.Fail(SyncErrorCode.RateLimited, "too many failed attempts");
+        if (string.IsNullOrEmpty(token))
+            return SyncResult<AuthContext>.Fail(SyncErrorCode.Unauthenticated, "device token is not valid");
 
         var space = _store.GetSpace(spaceId);
-        if (space is null) return SyncResult<AuthContext>.Fail(SyncErrorCode.SpaceNotFound, "space not found");
+        if (space is null)
+        {
 
-        var device = string.IsNullOrEmpty(deviceId) ? null : _store.GetDevice(spaceId, deviceId);
+            var missingKey = "auth:" + spaceId;
+            if (_limiter.IsBlocked(missingKey))
+                return SyncResult<AuthContext>.Fail(SyncErrorCode.RateLimited, "too many failed attempts");
+            _limiter.RecordFailure(missingKey);
+            return SyncResult<AuthContext>.Fail(SyncErrorCode.SpaceNotFound, "space not found");
+        }
+
+
+
+        var canonicalId = space.SpaceId;
+        if (_limiter.IsBlocked("auth:" + canonicalId))
+            return SyncResult<AuthContext>.Fail(SyncErrorCode.RateLimited, "too many failed attempts");
+
+        var device = string.IsNullOrEmpty(deviceId) ? null : _store.GetDevice(canonicalId, deviceId);
         if (device is null || !TokenAuth.Verify(token, device.TokenHash))
         {
-            _limiter.RecordFailure("auth:" + spaceId);
+            _limiter.RecordFailure("auth:" + canonicalId);
             return SyncResult<AuthContext>.Fail(SyncErrorCode.Unauthenticated, "device token is not valid");
         }
 
@@ -386,11 +448,11 @@ public sealed class SpaceService
 
 
 
-            _limiter.RecordFailure("auth-revoked:" + spaceId + ":" + device.DeviceId);
+            _limiter.RecordFailure("auth-revoked:" + canonicalId + ":" + device.DeviceId);
             return SyncResult<AuthContext>.Fail(SyncErrorCode.Forbidden, "device has been revoked");
         }
 
-        _limiter.Reset("auth:" + spaceId);
+        _limiter.Reset("auth:" + canonicalId);
 
 
 
@@ -438,11 +500,11 @@ public sealed class SpaceService
 
 
 
-        var key = "read:" + spaceId + ":" + (callerAddress ?? "unknown");
+        var space = _store.GetSpace(spaceId);
+
+        var key = "read:" + (space?.SpaceId ?? spaceId) + ":" + (callerAddress ?? "unknown");
         if (_limiter.IsBlocked(key))
             return SyncResult<SpaceRecord>.Fail(SyncErrorCode.RateLimited, "too many failed attempts");
-
-        var space = _store.GetSpace(spaceId);
 
 
 
@@ -559,8 +621,11 @@ public sealed class SpaceService
         if (data is null || data.Length == 0) return SyncResult<bool>.Fail(SyncErrorCode.BadRequest, "chunk body is empty");
 
 
+
+
         if (data.Length > BlobLayout.MaxChunkBytes)
-            return SyncResult<bool>.Fail(SyncErrorCode.BadRequest, "chunk is larger than the per-chunk limit");
+            return SyncResult<bool>.FailSized(SyncErrorCode.PayloadTooLarge,
+                "chunk is larger than the per-chunk limit", BlobLayout.MaxChunkBytes);
 
         var gate = _locks.GetOrAdd(space.SpaceId, _ => new SemaphoreSlim(1, 1));
         gate.Wait();
@@ -616,20 +681,47 @@ public sealed class SpaceService
     private bool TryReclaimForChunk(string spaceId, SpaceRecord space, long incomingBytes)
     {
         if (space.QuotaBytes <= 0) return false;
-        if (_store.ChunkSizes(spaceId).Values.Sum() + incomingBytes <= space.QuotaBytes) return false;
+
+
+
+        if (incomingBytes > space.QuotaBytes) return false;
+
+
+
+
+
+        var pending = PendingChunkIds(spaceId);
+        var keep = RetainedChunkIds(spaceId);
+        foreach (var id in pending) keep.Add(id);
+        _store.PruneChunks(spaceId, keep);
+
+        var used = _store.ChunkSizes(spaceId).Values.Sum();
+        if (used + incomingBytes <= space.QuotaBytes) return true;
+
+
+
+
+        var sizes = _store.ChunkSizes(spaceId);
+        var mustKeep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var v in _store.GetVersions(spaceId).Where(v => v.Retained && v.Version == space.CurrentVersion))
+            foreach (var id in v.ChunkIds) mustKeep.Add(id);
+        foreach (var id in pending) mustKeep.Add(id);
+        long mustKeepBytes = 0;
+        foreach (var id in mustKeep)
+            if (sizes.TryGetValue(id, out var size)) mustKeepBytes += size;
+        if (mustKeepBytes + incomingBytes > space.QuotaBytes) return false;
 
         var reclaimed = false;
         while (true)
         {
-            var sizes = _store.ChunkSizes(spaceId);
-            var used = sizes.Values.Sum();
+            used = _store.ChunkSizes(spaceId).Values.Sum();
             if (used + incomingBytes <= space.QuotaBytes) break;
 
             var versions = _store.GetVersions(spaceId);
 
 
             var victims = RetentionPolicy.PlanEviction(versions, space.CurrentVersion, space.MaxVersions, 1);
-            var pending = PendingChunkIds(spaceId);
+            var pendingIds = PendingChunkIds(spaceId);
 
             VersionRecord? selected = null;
             HashSet<string>? liveAfter = null;
@@ -645,7 +737,7 @@ public sealed class SpaceService
                     .SelectMany(v => v.ChunkIds)
                     .ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var unique = victim.ChunkIds
-                    .Where(id => !others.Contains(id) && !pending.Contains(id))
+                    .Where(id => !others.Contains(id) && !pendingIds.Contains(id))
                     .ToList();
                 if (unique.Count == 0) continue;
 
@@ -658,8 +750,9 @@ public sealed class SpaceService
             if (selected is null) break;
 
 
-            var row = versions.FirstOrDefault(v => v.Version == selected.Version && v.IsConflict == selected.IsConflict);
-            if (row is not null) row.Retained = false;
+
+
+            selected.Retained = false;
 
 
 
@@ -671,9 +764,9 @@ public sealed class SpaceService
                     "reclaim: could not delete blob for version " + selected.Version + ": " + ex.Message);
             }
 
-            var keep = liveAfter ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var id in pending) keep.Add(id);
-            _store.PruneChunks(spaceId, keep);
+            var keepAfter = liveAfter ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in pendingIds) keepAfter.Add(id);
+            _store.PruneChunks(spaceId, keepAfter);
 
             var after = _store.ChunkSizes(spaceId).Values.Sum();
             if (after >= used) break;
@@ -682,6 +775,13 @@ public sealed class SpaceService
 
         return reclaimed;
     }
+
+
+
+    private HashSet<string> RetainedChunkIds(string spaceId)
+        => _store.GetVersions(spaceId).Where(v => v.Retained)
+            .SelectMany(v => v.ChunkIds)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private void RememberPendingChunk(string spaceId, string chunkId)
         => _pendingChunks[PendingKey(spaceId, chunkId)] = DateTime.UtcNow;
@@ -699,16 +799,29 @@ public sealed class SpaceService
 
 
         var cutoff = DateTime.UtcNow.AddMinutes(-10);
+        var anyExpired = false;
         foreach (var entry in _pendingChunks)
         {
             if (entry.Value < cutoff)
             {
-                _pendingChunks.TryRemove(entry.Key, out _);
+                if (_pendingChunks.TryRemove(entry.Key, out _)) anyExpired = true;
                 continue;
             }
             if (entry.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 result.Add(entry.Key[prefix.Length..]);
         }
+
+
+
+
+        if (anyExpired)
+        {
+            var keep = _store.GetVersions(spaceId).Where(v => v.Retained)
+                .SelectMany(v => v.ChunkIds).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in result) keep.Add(id);
+            _store.PruneChunks(spaceId, keep);
+        }
+
         return result;
     }
 
@@ -802,6 +915,11 @@ public sealed class SpaceService
 
 
 
+        if (!SyncEnvelope.IsPayloadWellFormed(envelope, out var envelopeProblem))
+            return SyncResult<long>.Fail(SyncErrorCode.BadRequest, envelopeProblem);
+
+
+
         var containerVer = envelope.Crypto;
         if (containerVer == 5 && !containerV5Capable)
             return SyncResult<long>.Fail(SyncErrorCode.UpgradeRequired,
@@ -835,13 +953,20 @@ public sealed class SpaceService
 
 
             var highestStored = versions.Count == 0 ? 0 : versions.Max(v => v.Version);
-            if (fresh.CurrentVersion < highestStored)
+
+
+
+
+            var inferredGeneration = versions.Any(v => v.Retained && v.ChunkIds.Count > 0) ? 5 : fresh.ContainerGeneration;
+            if (fresh.CurrentVersion < highestStored || inferredGeneration > fresh.ContainerGeneration)
             {
-                fresh.CurrentVersion = highestStored;
+                if (highestStored > fresh.CurrentVersion) fresh.CurrentVersion = highestStored;
+                fresh.ContainerGeneration = inferredGeneration;
                 fresh.UpdatedAt = DateTime.UtcNow;
                 _store.UpdateSpace(space.SpaceId, s =>
                 {
-                    s.CurrentVersion = highestStored;
+                    if (highestStored > s.CurrentVersion) s.CurrentVersion = highestStored;
+                    if (inferredGeneration > s.ContainerGeneration) s.ContainerGeneration = inferredGeneration;
                     s.UpdatedAt = DateTime.UtcNow;
                 });
             }
@@ -921,6 +1046,8 @@ public sealed class SpaceService
 
 
             var superseded = new List<long>();
+
+            var writtenConflicts = new List<VersionRecord>();
             if (force)
             {
                 foreach (var previous in versions.Where(v => v.Version == fresh.CurrentVersion))
@@ -947,6 +1074,7 @@ public sealed class SpaceService
                     previous.IsConflict = true;
                     previous.ConflictOf = newVersion;
                     _store.WriteBlob(space.SpaceId, previous, preservedPayload);
+                    writtenConflicts.Add(previous);
                     superseded.Add(previous.Version);
                 }
             }
@@ -965,22 +1093,46 @@ public sealed class SpaceService
                 fresh.UpdatedAt = DateTime.UtcNow;
             }
 
-            versions.Add(row);
-            _store.WriteBlob(space.SpaceId, row, payload);
+            var evicted = new List<VersionRecord>();
+            try
+            {
+                versions.Add(row);
+                _store.WriteBlob(space.SpaceId, row, payload);
 
 
 
 
 
-            var evicted = RetentionPolicy.PlanEviction(versions, newVersion, fresh.MaxVersions, fresh.QuotaBytes).ToList();
-            foreach (var victim in evicted) victim.Retained = false;
-            _store.SaveVersions(space.SpaceId, versions);
+                evicted = RetentionPolicy.PlanEviction(versions, newVersion, fresh.MaxVersions, fresh.QuotaBytes).ToList();
+                foreach (var victim in evicted) victim.Retained = false;
+
+
+
+                _store.SaveVersionsAndUpdateSpace(space.SpaceId, versions, s =>
+                {
+                    s.CurrentVersion = newVersion;
+                    s.ContainerGeneration = fresh.ContainerGeneration;
+                    s.UpdatedAt = DateTime.UtcNow;
+                });
+            }
+            catch
+            {
+
+                foreach (var c in writtenConflicts)
+                    try { _store.DeleteBlob(space.SpaceId, c); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine("force rollback: could not delete conflict copy for version " + c.Version + ": " + ex.Message); }
+                throw;
+            }
 
 
 
 
             foreach (var supersededVersion in superseded)
-                _store.DeleteBlob(space.SpaceId, new VersionRecord { Version = supersededVersion });
+            {
+
+                try { _store.DeleteBlob(space.SpaceId, new VersionRecord { Version = supersededVersion }); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("force: could not delete superseded blob for version " + supersededVersion + ": " + ex.Message); }
+            }
 
             foreach (var victim in evicted)
             {
@@ -1006,16 +1158,6 @@ public sealed class SpaceService
             chunkIds = null;
 
             ForgetPendingChunks(space.SpaceId, registeredChunkIds);
-            fresh.CurrentVersion = newVersion;
-            fresh.UpdatedAt = DateTime.UtcNow;
-
-
-            _store.UpdateSpace(space.SpaceId, s =>
-            {
-                s.CurrentVersion = newVersion;
-                s.ContainerGeneration = fresh.ContainerGeneration;
-                s.UpdatedAt = DateTime.UtcNow;
-            });
 
             return SyncResult<long>.Ok(newVersion);
         }
@@ -1097,8 +1239,12 @@ public sealed class SpaceService
             return SyncResult<long>.Fail(SyncErrorCode.BadRequest, $"unsupported keywrap kdf: {record.Kdf}");
         if (record.Iter < 1000 || record.Iter > 5_000_000)
             return SyncResult<long>.Fail(SyncErrorCode.BadRequest, "keywrap iteration count out of range");
-        if (string.IsNullOrEmpty(record.Salt) || string.IsNullOrEmpty(record.Nonce) || string.IsNullOrEmpty(record.Ct))
-            return SyncResult<long>.Fail(SyncErrorCode.BadRequest, "keywrap record is incomplete");
+
+
+
+
+        if (!SyncKeyWrap.TryValidateFields(record, out var fieldError))
+            return SyncResult<long>.Fail(SyncErrorCode.BadRequest, fieldError);
 
         var gate = _locks.GetOrAdd(space.SpaceId, _ => new SemaphoreSlim(1, 1));
         gate.Wait();

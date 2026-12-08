@@ -92,7 +92,7 @@
 
 
 
-                    <PasswordBox x:Name="PasswordInput" Grid.Column="0" Width="340" Height="48" MaxLength="64"
+                    <PasswordBox x:Name="PasswordInput" Grid.Column="0" Width="340" Height="48" MaxLength="128"
                                  PlaceholderText="{x:Bind app:App.GetString(\'Lock_Password_Placeholder\')}"
                                  CornerRadius="14"
                                  Background="{ThemeResource AppSurfaceOverlayBrush}"
@@ -254,24 +254,60 @@
                     </Button>
                 </Grid>
 
-                <TextBlock x:Name="WindowsHelloText"
-                           Text="{x:Bind app:App.GetString(\'Lock_WinHello_Button\')}"
+
+
+                <Button x:Name="WindowsHelloText" Background="Transparent" BorderThickness="0" Padding="6,3" CornerRadius="10" UseSystemFocusVisuals="True" MinWidth="0" MinHeight="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                           Content="{x:Bind app:App.GetString(\'Lock_WinHello_Button\')}"
                            FontSize="16"
                            FontWeight="SemiBold"
                            Foreground="{ThemeResource AppPrimaryButtonBrush}"
                            HorizontalAlignment="Center"
                            Margin="0,0,0,0"
                            Opacity="0"
-                           Tapped="WindowsHelloText_Tapped">
-                    <TextBlock.RenderTransform>
+                           Click="WindowsHello_Click">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="RootGrid"
+                                  Background="{TemplateBinding Background}"
+                                  CornerRadius="{TemplateBinding CornerRadius}"
+                                  Padding="{TemplateBinding Padding}">
+                                <ContentPresenter Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  Foreground="{TemplateBinding Foreground}"
+                                                  FontSize="{TemplateBinding FontSize}"
+                                                  FontFamily="{TemplateBinding FontFamily}"
+                                                  FontWeight="{TemplateBinding FontWeight}" />
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.8" Duration="0" />
+                                            </Storyboard>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.6" Duration="0" />
+                                            </Storyboard>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled" />
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                            </Grid>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <Button.RenderTransform>
                         <TranslateTransform x:Name="WindowsHelloTextTransform" X="0" Y="0" />
-                    </TextBlock.RenderTransform>
-                </TextBlock>
+                    </Button.RenderTransform>
+                </Button>
 
             </StackPanel>
 
-            <TextBlock x:Name="ForgotPasswordText"
-                       Text="{x:Bind app:App.GetString(\'Lock_Forgot_Hint\')}"
+
+            <Button x:Name="ForgotPasswordText" Background="Transparent" BorderThickness="0" Padding="6,3" CornerRadius="10" UseSystemFocusVisuals="True" MinWidth="0" MinHeight="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                       Content="{x:Bind app:App.GetString(\'Lock_Forgot_Hint\')}"
                        FontFamily="Segoe UI Variable Text, Segoe UI"
                        FontSize="14"
                        Foreground="{ThemeResource AppTextTertiaryBrush}"
@@ -279,11 +315,44 @@
                        VerticalAlignment="Bottom"
                        Margin="0,0,0,30"
                        Opacity="0"
-                       Tapped="ForgotPassword_Tapped">
-                <TextBlock.RenderTransform>
+                       Click="ForgotPassword_Click">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Grid x:Name="RootGrid"
+                              Background="{TemplateBinding Background}"
+                              CornerRadius="{TemplateBinding CornerRadius}"
+                              Padding="{TemplateBinding Padding}">
+                            <ContentPresenter Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              Foreground="{TemplateBinding Foreground}"
+                                              FontSize="{TemplateBinding FontSize}"
+                                              FontFamily="{TemplateBinding FontFamily}"
+                                              FontWeight="{TemplateBinding FontWeight}" />
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal" />
+                                    <VisualState x:Name="PointerOver">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.8" Duration="0" />
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.6" Duration="0" />
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled" />
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                        </Grid>
+                    </ControlTemplate>
+                </Button.Template>
+                <Button.RenderTransform>
                     <TranslateTransform x:Name="ForgotTransform" X="0" Y="0" />
-                </TextBlock.RenderTransform>
-            </TextBlock>
+                </Button.RenderTransform>
+            </Button>
 
             <Grid x:Name="ForgotOverlay" Visibility="Collapsed" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
                 <Grid x:Name="ForgotScrim" Background="#2E000000" Tapped="ForgotScrim_Tapped" />

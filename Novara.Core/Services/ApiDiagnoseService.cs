@@ -48,7 +48,10 @@ public static class ApiDiagnoseService
 
     public static bool ShouldShortCircuit(ApiProbeStatus status, string? detail)
     {
-        if (status is ApiProbeStatus.InvalidKey or ApiProbeStatus.RateLimited or ApiProbeStatus.Permission) return true;
+
+
+
+        if (status == ApiProbeStatus.InvalidKey) return true;
 
         if (status == ApiProbeStatus.NetworkError && !string.Equals(detail, "timeout", System.StringComparison.Ordinal)) return true;
         return false;
@@ -127,6 +130,13 @@ public static class ApiDiagnoseService
         if (report.Model.Length == 0)
         {
 
+            if (IsReachableStatus(probe.Status))
+            {
+                FillReachableBlocked(report, probe.Status, probe.Detail);
+                report.LatencyMs = probe.LatencyMs;
+                return report;
+            }
+
             report.Reachable = modelsOk;
             report.ReachabilityStatus = modelsOk ? ApiProbeStatus.Success : probe.Status;
             report.ReachabilityDetail = modelsOk ? "" : probe.Detail;
@@ -142,7 +152,9 @@ public static class ApiDiagnoseService
 
 
 
-        var chatReq = new ApiChatRequest { Model = report.Model, Prompt = "hi", MaxTokens = 1, Stream = false, ModelsEndpoint = probe.Endpoint };
+
+        var minimalMaxTokens = ApiChatClient.IsReasoningModel(report.Model) ? 16 : 1;
+        var chatReq = new ApiChatRequest { Model = report.Model, Prompt = "hi", MaxTokens = minimalMaxTokens, Stream = false, ModelsEndpoint = modelsOk ? probe.Endpoint : null };
         var chat = await ApiChatClient.ChatAsync(url, key, chatReq, ct, handler);
 
         if (chat.Ok)
@@ -180,6 +192,17 @@ public static class ApiDiagnoseService
         else
         {
 
+            ApiProbeStatus? blockedStatus = IsReachableStatus(probe.Status) ? probe.Status
+                                          : IsReachableStatus(chat.Status) ? chat.Status
+                                          : (ApiProbeStatus?)null;
+            if (blockedStatus.HasValue)
+            {
+                report.ReachabilityDetail = !string.IsNullOrEmpty(probe.Detail) ? probe.Detail : chat.Detail;
+                FillReachableBlocked(report, blockedStatus.Value, report.ReachabilityDetail);
+                report.LatencyMs = chat.LatencyMs;
+                return report;
+            }
+
             report.ReachabilityDetail = chat.Detail;
             FillShortCircuit(report, chat.Status, chat.Detail, sw);
             return report;
@@ -200,7 +223,7 @@ public static class ApiDiagnoseService
         report.LatencyMs = chat.LatencyMs;
         if (protocol == ApiChatProtocol.OpenAI)
         {
-            var streamReq = new ApiChatRequest { Model = report.Model, Prompt = "hi", MaxTokens = 1, Stream = true, ModelsEndpoint = probe.Endpoint };
+            var streamReq = new ApiChatRequest { Model = report.Model, Prompt = "hi", MaxTokens = minimalMaxTokens, Stream = true, ModelsEndpoint = modelsOk ? probe.Endpoint : null };
             var s = await ApiChatClient.ChatAsync(url, key, streamReq, ct, handler);
             if (s.Ok)
             {
@@ -233,5 +256,32 @@ public static class ApiDiagnoseService
         report.Items.Add(new ApiDiagItem { Key = ItemMetadata, Status = ApiDiagItemStatus.Skip, Summary = "unreachable" });
         report.Items.Add(new ApiDiagItem { Key = ItemLatency, Status = ApiDiagItemStatus.Skip, Summary = "unreachable" });
         report.LatencyMs = sw.ElapsedMilliseconds;
+    }
+
+
+    public static bool IsReachableStatus(ApiProbeStatus status)
+        => status is ApiProbeStatus.RateLimited or ApiProbeStatus.InsufficientQuota or ApiProbeStatus.Permission;
+
+    private static string ReachableSummary(ApiProbeStatus status) => status switch
+    {
+        ApiProbeStatus.RateLimited => "rate-limited",
+        ApiProbeStatus.InsufficientQuota => "quota",
+        ApiProbeStatus.Permission => "permission",
+        _ => "reachable",
+    };
+
+
+
+    private static void FillReachableBlocked(ApiDiagnoseReport report, ApiProbeStatus status, string detail)
+    {
+        report.Reachable = true;
+        report.ReachabilityStatus = status;
+        report.ReachabilityDetail = detail;
+        report.BalanceInfer = "unknown";
+        report.BalanceError = detail;
+        report.Items.Add(new ApiDiagItem { Key = ItemReachability, Status = ApiDiagItemStatus.Warn, Summary = ReachableSummary(status), Evidence = detail });
+        report.Items.Add(new ApiDiagItem { Key = ItemBalance, Status = ApiDiagItemStatus.Warn, Summary = "unknown", Evidence = detail });
+        report.Items.Add(new ApiDiagItem { Key = ItemMetadata, Status = ApiDiagItemStatus.Skip, Summary = "blocked" });
+        report.Items.Add(new ApiDiagItem { Key = ItemLatency, Status = ApiDiagItemStatus.Skip, Summary = "blocked" });
     }
 }

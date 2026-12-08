@@ -54,6 +54,16 @@ public static class SyncEndpoints
 
 
 
+            catch (BadHttpRequestException e)
+            {
+                if (e.StatusCode == StatusCodes.Status413PayloadTooLarge)
+                    return Error(SyncErrorCode.PayloadTooLarge, "request body exceeds the endpoint limit",
+                        BodyLimitFor(context.HttpContext));
+                return Error(SyncErrorCode.BadRequest, e.Message);
+            }
+
+
+
 
             catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
             {
@@ -92,7 +102,7 @@ public static class SyncEndpoints
             const long MaxRegistrationBytes = 16 * 1024;
             var http = context.HttpContext;
             if (http.Request.ContentLength is > MaxRegistrationBytes)
-                return Error(SyncErrorCode.PayloadTooLarge, $"registration body exceeds {MaxRegistrationBytes} bytes");
+                return Error(SyncErrorCode.PayloadTooLarge, $"registration body exceeds {MaxRegistrationBytes} bytes", MaxRegistrationBytes);
             var sizeFeature = http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
             if (sizeFeature is { IsReadOnly: false }) sizeFeature.MaxRequestBodySize = MaxRegistrationBytes;
             return await next(context);
@@ -139,6 +149,13 @@ public static class SyncEndpoints
 
 
 
+            var containerV5 = string.Equals(ctx.Request.Headers[ContainerV5Header].ToString(), "1", StringComparison.Ordinal);
+            if (auth.Value!.Space.ContainerGeneration == 5 && !containerV5)
+                return Error(SyncErrorCode.UpgradeRequired,
+                    "this space has been upgraded to the v5 container format — update this client");
+
+
+
 
 
             if (ctx.Request.ContentLength is long declaredLength && declaredLength > service.Options.MaxPayloadBytes)
@@ -151,7 +168,6 @@ public static class SyncEndpoints
 
 
 
-            var containerV5 = string.Equals(ctx.Request.Headers[ContainerV5Header].ToString(), "1", StringComparison.Ordinal);
             var chunkIds = ctx.Request.Headers[ChunkIdsHeader].ToString()
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
             var result = service.PutData(auth.Value!.Space, auth.Value.Device, body, baseVersion, WantsForce(force),
@@ -177,14 +193,14 @@ public static class SyncEndpoints
             var sizeFeature = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
             if (sizeFeature is { IsReadOnly: false }) sizeFeature.MaxRequestBodySize = chunkCeiling;
             if (quota > 0 && ctx.Request.ContentLength is long declared && declared > quota)
-                return Error(SyncErrorCode.QuotaExceeded, "chunk exceeds the space quota", quota);
+                return Error(SyncErrorCode.QuotaExceeded, "chunk exceeds the space quota", quota, service.GetChunkBytes(auth.Value!.Space.SpaceId));
 
 
 
 
 
             if (ctx.Request.ContentLength is long chunkDeclared && chunkDeclared > SpaceService.MaxChunkBytes)
-                return Error(SyncErrorCode.BadRequest,
+                return Error(SyncErrorCode.PayloadTooLarge,
                     "chunk is larger than the per-chunk limit of " +
                     (SpaceService.MaxChunkBytes / (1024 * 1024)).ToString(System.Globalization.CultureInfo.InvariantCulture) + " MiB",
                     SpaceService.MaxChunkBytes);
@@ -483,6 +499,25 @@ public static class SyncEndpoints
         => Results.Json(
             new SyncErrorResponse { Error = Code(code), Message = message, LimitBytes = limitBytes },
             statusCode: Status(code));
+
+
+    private static IResult Error(SyncErrorCode code, string message, long limitBytes, long usedBytes)
+        => Results.Json(
+            new SyncErrorResponse { Error = Code(code), Message = message, LimitBytes = limitBytes, UsedBytes = usedBytes },
+            statusCode: Status(code));
+
+
+
+
+    private static long BodyLimitFor(HttpContext http)
+    {
+        var path = (http.Request.Path.Value ?? string.Empty).ToLowerInvariant();
+        if (path.Contains("/space/chunks", StringComparison.Ordinal)) return SpaceService.MaxChunkBytes;
+        if (path.EndsWith("/space/keywrap", StringComparison.Ordinal)) return SyncServerOptions.KeyWrapMaxBytes;
+        if (path.EndsWith("/devices/register", StringComparison.Ordinal)) return 16L * 1024;
+        var service = http.RequestServices.GetService(typeof(SpaceService)) as SpaceService;
+        return service?.Options.MaxPayloadBytes ?? 64L * 1024 * 1024;
+    }
 
 
     private static int Status(SyncErrorCode code) => SyncErrorCodes.HttpStatus(code);

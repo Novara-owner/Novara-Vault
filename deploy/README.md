@@ -23,12 +23,12 @@
 
 | 环节 | 手段 |
 |---|---|
-| 传输 | TLS（Caddy）；服务端另有一道闸——`/api` 上的**非 HTTPS 且非回环**请求一律 403，见下 |
+| 传输 | TLS（Caddy）；服务端另有一道闸——`/api` 上的**非 HTTPS 且非本机直连**请求一律 403，见下 |
 | 载荷 | v4 整库容器 /（批 6 起）v5 清单容器 + 分区 chunk，AES-256-GCM |
 | 密钥交接 | SpaceKey 由**口令**包装后存于服务端 —— PBKDF2-SHA256，3,000,000 次迭代，salt 32B / nonce 12B / tag 16B |
 | 读取授权 | 只读令牌（120-bit，服务端只存 SHA-256；只允许 `GET space/keywrap`、`GET space/data` 与 `GET space/chunks/{id}`，其余 403） |
 
-**服务端自己也会拒绝明文凭据**：NovaraSync 只讲 HTTP，TLS 由前置反代终止；如果反代没把 `X-Forwarded-Proto: https` 传进来（或有人直接用 `--urls http://0.0.0.0:5180` 暴露它），`/api` 请求会得到 **403 + `"https is required for api requests"`**，而不是默默收下凭据。回环地址豁免（本机调试与自检需要）。反代在另一台机器上时，还要把它的 IP 填进 `NOVARA_SYNC_TRUSTED_PROXIES`，否则它的转发头不被信任、同样会被这道闸拒掉。
+**服务端自己也会拒绝明文凭据**：NovaraSync 只讲 HTTP，TLS 由前置反代终止；如果反代没把 `X-Forwarded-Proto: https` 传进来（或有人直接用 `--urls http://0.0.0.0:5180` 暴露它），`/api` 请求会得到 **403 + `"https is required for api requests"`**，而不是默默收下凭据。**回环豁免不是「回环即豁免」**：只有同时满足三条件才按本机放行——(1) socket 对端是回环地址（按**转发头改写前**的真实对端判定）、(2) 请求不带任何转发头迹象（`X-Forwarded-For` / `X-Forwarded-Proto`）、(3) `Host` 为 `localhost` / `127.0.0.1` / `::1`；任一不满足即按远端处理（同机反代/隧道把公网访客从本机口带进来的，正因此被拦）。反代在另一台机器上时，还要把它的 IP 填进 `NOVARA_SYNC_TRUSTED_PROXIES`，否则它的转发头不被信任、同样会被这道闸拒掉。
 
 **唯一薄弱环节是口令强度。** 拿到 keywrap 记录 + 只读令牌的人可以离线暴力破解口令（3,000,000 次 PBKDF2-SHA256 的迭代成本即为其门槛）。选择一个强口令比选哪条上线路径更重要。
 
@@ -191,7 +191,7 @@ novara.lan {
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `NOVARA_SYNC_DATA` | `data` | 数据目录。**不要**让它落在 `NOVARA_SYNC_WEB_ROOT` 之内，否则服务端拒绝启动 |
-| `NOVARA_SYNC_WEB_ROOT` | 输出目录下的 `Novara.Web` | 站点目录；不存在则只跑 API。指向包含数据目录的路径、或落在 `<数据目录>/spaces` 之内，都会**拒绝启动**；站点树内含 junction/符号链接同样被拒（：静态提供者跟着链接走） |
+| `NOVARA_SYNC_WEB_ROOT` | 输出目录下的 `Novara.Web` | 站点目录。**未显式配置**且默认目录不存在 → 只跑 API（无站点属正常部署）；但**显式配置**的目录不存在则**拒绝启动**（返回码 1，stderr 明确报出该路径），不再静默降级。指向包含数据目录的路径、或落在 `<数据目录>/spaces` 之内，同样**拒绝启动**；站点树内含 junction/符号链接也被拒（静态提供者会跟着链接走） |
 | `NOVARA_SYNC_TRUSTED_PROXIES` | 空 | 逗号分隔的 IP；反代在**别的机器**上时才需要（回环默认已信任）。不填而跨机反代 → `/api` 会因"看起来是明文"被 403 |
 | `NOVARA_SYNC_ALLOWED_HOSTS` | 空 = 不过滤 | 逗号分隔的 Host 白名单；填了就只接受这些 Host（不匹配返回 400）。域名固定时**建议填**，是 Host 头注入的兜底。**只填主机名**：带端口或尾点的条目永远匹配不上（会让所有请求都 400），启动时会在 stderr 告警 |
 | `NOVARA_SYNC_STORE` | `sqlite` | `file` 可选零依赖 JSON 存储 |

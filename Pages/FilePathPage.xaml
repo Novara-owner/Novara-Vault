@@ -144,14 +144,155 @@
                     </StackPanel>
                     </ScrollViewer>
 
-                    <Button x:Name="NewPathConfirmButton" Grid.Row="2" Margin="0,20,0,0" Height="40"
+                    <Button x:Name="NewPathConfirmButton" Grid.Row="2" Margin="0,20,0,0" Width="160" Height="40"
                             Style="{StaticResource NovaraPrimaryButtonStyle}"
-                            HorizontalAlignment="Stretch"
+                            HorizontalAlignment="Center"
                             CornerRadius="10"
                             FontSize="14" FontWeight="Medium"
                             Click="NewPathConfirm_Click">
                         <TextBlock Text="{x:Bind app:App.GetString(\'Common_Button_Confirm\')}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Button>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <Grid x:Name="ConfigOverlay"
+              Grid.RowSpan="3"
+              Visibility="Collapsed"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch">
+            <Grid x:Name="ConfigScrim"
+                  Background="#2E000000"
+                  Tapped="ConfigScrim_Tapped" />
+            <Border x:Name="ConfigDialog"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Width="520"
+                    CornerRadius="24"
+                    Background="{ThemeResource AppDialogBgBrush}"
+                    BorderBrush="{ThemeResource AppDialogBorderBrush}"
+                    BorderThickness="1"
+                    Opacity="0">
+                <Border.RenderTransform>
+                    <CompositeTransform x:Name="ConfigDialogTransform"
+                                        ScaleX="0.92" ScaleY="0.92" TranslateY="20" />
+                </Border.RenderTransform>
+                <Grid Padding="28,24">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0">
+                        <TextBlock Text="{x:Bind app:App.GetString(\'Path_Config_Title\')}"
+                                   HorizontalAlignment="Left"
+                                   VerticalAlignment="Center"
+                                   FontSize="18"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource AppPrimaryButtonBrush}" />
+                        <Button Tag="Common_Button_Close" HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Width="28" Height="28"
+                                Style="{StaticResource NovaraIconButtonStyle}"
+                                Click="ConfigClose_Click">
+                            <Path Data="M278.528 278.528L745.472 745.472M745.472 278.528L278.528 745.472"
+                                  Stroke="{ThemeResource IconForegroundBrush}"
+                                  StrokeThickness="1.8"
+                                  Stretch="Uniform"
+                                  Width="16" Height="16" />
+                        </Button>
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Spacing="16" Margin="0,16,0,0">
+                            <TextBlock x:Name="ConfigPropertiesText"
+                                       FontSize="12"
+                                       Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                       TextWrapping="Wrap" />
+
+                            <StackPanel x:Name="ConfigLaunchSection" Spacing="16">
+                                <CheckBox x:Name="ConfigAdminCheck"
+                                          Content="{x:Bind app:App.GetString(\'Path_Config_AlwaysAdmin\')}"
+                                          Checked="ConfigField_Changed"
+                                          Unchecked="ConfigField_Changed" />
+
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="{x:Bind app:App.GetString(\'Path_Config_WorkingDirectory\')}"
+                                               FontSize="12" FontWeight="Medium"
+                                               Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="ConfigWorkingDirBox"
+                                                 Grid.Column="0"
+                                                 Style="{StaticResource NovaraTextBoxStyle}"
+                                                 MaxLength="2000"
+                                                 IsReadOnly="True"
+                                                 PlaceholderText="{x:Bind app:App.GetString(\'Path_Config_WorkingDirectoryHint\')}" />
+                                        <Button x:Name="ConfigBrowseButton" Grid.Column="1" Width="40" Height="40"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource NovaraFlatIconButtonStyle}"
+                                                Tag="A11y_PickFolder"
+                                                Click="ConfigBrowse_Click">
+                                            <Path x:Name="ConfigBrowseIcon" Data="{x:Null}" Stretch="Uniform"
+                                                  Width="16" Height="16"
+                                                  Fill="{ThemeResource IconForegroundBrush}"
+                                                  Opacity="0.6" />
+                                        </Button>
+                                        <Button x:Name="ConfigClearButton" Grid.Column="2" Width="40" Height="40"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource NovaraFlatIconButtonStyle}"
+                                                Tag="A11y_Clear"
+                                                Click="ConfigClear_Click">
+                                            <Path x:Name="ConfigClearIcon" Data="{x:Null}" Stretch="Uniform"
+                                                  Width="16" Height="16"
+                                                  Fill="{ThemeResource IconForegroundBrush}" />
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="{x:Bind app:App.GetString(\'Path_Config_Arguments\')}"
+                                               FontSize="12" FontWeight="Medium"
+                                               Foreground="{ThemeResource AppTextSecondaryBrush}" />
+                                    <TextBox x:Name="ConfigArgsBox"
+                                             Style="{StaticResource NovaraTextBoxStyle}"
+                                             MaxLength="2000"
+                                             TextChanged="ConfigField_Changed" />
+                                    <CheckBox x:Name="ConfigArgsCheck"
+                                              Content="{x:Bind app:App.GetString(\'Path_Config_AlwaysUseArguments\')}"
+                                              Checked="ConfigField_Changed"
+                                              Unchecked="ConfigField_Changed" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Grid Grid.Row="2" Margin="0,20,0,0" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Width="160" Height="40"
+                                HorizontalAlignment="Left"
+                                Style="{StaticResource NovaraOutlineButtonStyle}"
+                                CornerRadius="10" FontSize="14"
+                                Click="ConfigCancel_Click">
+                            <TextBlock Text="{x:Bind app:App.GetString(\'Common_Button_Cancel\')}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Button>
+                        <Button x:Name="ConfigSaveButton" Grid.Column="1" Width="160" Height="40"
+                                HorizontalAlignment="Right"
+                                IsEnabled="False"
+                                Style="{StaticResource NovaraPrimaryButtonStyle}"
+                                CornerRadius="10" FontSize="14"
+                                Click="ConfigSave_Click">
+                            <TextBlock Text="{x:Bind app:App.GetString(\'Common_Button_Save\')}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Button>
+                    </Grid>
                 </Grid>
             </Border>
         </Grid>

@@ -109,6 +109,9 @@ public static class MeltAnim
                     if (!panel.IsLoaded)
                     {
                         try { Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= handler; } catch { }
+
+
+                        var trailingExit = _active.TryGetValue(panel, out var recExit) ? recExit.PendingCompleted : null;
                         _active.Remove(panel);
 
 
@@ -120,7 +123,6 @@ public static class MeltAnim
 
 
 
-                        var trailingExit = _active.TryGetValue(panel, out var recExit) ? recExit.PendingCompleted : null;
                         try { completed?.Invoke(); } catch { }
                         try { trailingExit?.Invoke(); } catch { }
                         return;

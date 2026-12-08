@@ -81,6 +81,29 @@ public class CsvImportExportTests
         Assert.Equal("2035/01", GetFieldBy(idBack, "有效期"));
     }
 
+    [Fact]
+    public void RoundTrip_ApiKey_PreservesModelStarAndDoesNotPolluteModelId()
+    {
+
+
+        var entry = MakeEntry("我的Key", "API Key", "sk-xxx", new List<EntryField>
+        {
+            new() { Label = "API Key", Value = "sk-xxx", CanCopy = true },
+            new() { Label = "URL", Value = "https://api.example.com", CanCopy = true },
+            new() { Label = "模型 ID", Value = "gpt-4o", CanCopy = true },
+            new() { Label = "模型星标", Value = "official:gpt-4o;custom:my-model", CanCopy = false },
+            new() { Label = "备注", Value = "note", CanCopy = true },
+        });
+        var csv = CsvImportExportService.ExportMemoEntriesToCsv(new List<MemoEntry> { entry }, new List<MemoGroup>());
+
+        var parsed = CsvImportExportService.ParseCsv(csv, null!);
+        Assert.True(parsed.IsNovaraFormat);
+        var back = parsed.Entries.Single();
+        Assert.Equal("gpt-4o", GetFieldBy(back, "模型 ID"));
+        Assert.Equal("official:gpt-4o;custom:my-model", GetFieldBy(back, "模型星标"));
+        Assert.DoesNotContain("模型星标", GetFieldBy(back, "模型 ID"));
+    }
+
     private static string GetFieldBy(MemoEntry entry, string label)
         => entry.Fields.FirstOrDefault(f => f.Label == label)?.Value ?? "";
 

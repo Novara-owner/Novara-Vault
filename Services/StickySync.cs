@@ -160,12 +160,14 @@ public static class StickySync
                 }
                 ApplyThemeAndLanguage(data);
                 data.Notes = notes;
+                RecordOwnWrite(id, items);
                 Save(data);
             }
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"StickySync.SendToDesktop 失败: {ex}");
+            if (Guid.TryParse(id, out var cg)) ClearOwnWrite(cg);
             return false;
         }
 
@@ -350,6 +352,7 @@ public static class StickySync
                 if (existing == null) return true;
                 existing.Kind = kind; existing.Title = title; existing.Content = content; existing.Items = items;
                 ApplyThemeAndLanguage(data);
+                RecordOwnWrite(id, items);
                 Save(data);
             }
             return true;
@@ -358,6 +361,7 @@ public static class StickySync
         {
             System.Diagnostics.Debug.WriteLine($"StickySync.UpdateNote 失败: {ex}");
             CrashLogger.LogNote("StickySync.UpdateNote", ex.Message);
+            if (Guid.TryParse(id, out var cg)) ClearOwnWrite(cg);
             return false;
         }
     }
@@ -375,6 +379,7 @@ public static class StickySync
                 if (notes.RemoveAll(n => n.Id == id) == 0) return true;
                 data.Notes = notes;
                 Save(data);
+                if (Guid.TryParse(id, out var rg)) ClearOwnWrite(rg);
             }
             return true;
         }
@@ -446,19 +451,26 @@ public static class StickySync
 
 
 
-    public static void ClearAllNotes()
+    public static bool ClearAllNotes()
     {
         try
         {
             using (StickiesLock.EnterForWrite())
             {
                 var data = Load();
-                if (data == null || data.Notes is not { Count: > 0 }) return;
+                if (data == null || data.Notes is not { Count: > 0 }) return true;
                 data.Notes = new List<StickyNote>();
+                ClearAllOwnWrites();
                 Save(data);
             }
+            return true;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"StickySync.ClearAllNotes failed: {ex}");
+            CrashLogger.LogNote("StickySync.ClearAllNotes", ex.Message);
+            return false;
+        }
     }
 
 
@@ -470,7 +482,11 @@ public static class StickySync
     {
         try
         {
-            var db = App.Store?.Database;
+
+
+            var store = App.Store;
+            if (store is null || !store.IsLoaded) return false;
+            var db = store.Database;
             if (db == null) return false;
             using (StickiesLock.EnterForWrite())
             {
@@ -536,13 +552,54 @@ public static class StickySync
     private static bool _applying;
 
 
+
+
+
+    private static readonly Dictionary<Guid, List<bool>> _ownWrites = new();
+    private static readonly object _ownWritesGate = new();
+
+
+    private static void RecordOwnWrite(string id, List<StickyTodoItem>? items)
+    {
+        if (items == null || !Guid.TryParse(id, out var g)) return;
+        var states = items.Select(x => x.Checked).ToList();
+        lock (_ownWritesGate) { _ownWrites[g] = states; }
+    }
+
+
+    private static bool TryGetOwnWrite(Guid id, out List<bool> states)
+    {
+        lock (_ownWritesGate)
+        {
+            if (_ownWrites.TryGetValue(id, out var s)) { states = new List<bool>(s); return true; }
+        }
+        states = null!;
+        return false;
+    }
+
+
+    private static void ClearOwnWrite(Guid id)
+    {
+        lock (_ownWritesGate) { _ownWrites.Remove(id); }
+    }
+
+    private static void ClearAllOwnWrites()
+    {
+        lock (_ownWritesGate) { _ownWrites.Clear(); }
+    }
+
+
     public static void StartWatching(Action<Guid, List<bool>> onTodoChanged)
     {
         _onTodoChanged = onTodoChanged;
         try
         {
             var dir = Path.GetDirectoryName(JsonPath);
-            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            if (string.IsNullOrEmpty(dir)) return;
+
+
+
+            Directory.CreateDirectory(dir);
             if (_watcher != null) return;
             _watcher = new FileSystemWatcher(dir, "stickies.json")
             {
@@ -593,7 +650,23 @@ public static class StickySync
                 if (n.Kind != "todo" || n.Items == null) continue;
                 if (!Guid.TryParse(n.Id, out var id)) continue;
                 var todo = db.TodoCards.FirstOrDefault(x => x.Id == id);
-                if (todo == null) continue;
+
+
+
+
+
+                if (todo == null || todo.IsDeleted) continue;
+
+
+
+
+                var fileStates = n.Items.Select(x => x.Checked).ToList();
+                if (TryGetOwnWrite(id, out var own) && StatesEqual(own, fileStates))
+                    continue;
+
+
+                ClearOwnWrite(id);
+
                 var states = BuildStatesFromItems(todo, n.Items);
                 if (StatesEqual(todo.CheckedStates, states)) continue;
                 todo.CheckedStates = states;
@@ -610,7 +683,7 @@ public static class StickySync
                 App.MainWindow?.NotifyExternalDbMutation();
             }
         }
-        catch { }
+        catch (Exception ex) { CrashLogger.LogNote("StickySync.ApplyTodoChanges", ex.Message); }
         finally { _applying = false; }
     }
 

@@ -57,6 +57,16 @@ public static class SyncService
 
 
 
+
+
+    private static CancellationTokenSource? _sessionCts;
+
+
+
+    private static bool _pairingRemoved;
+
+
+
     private static ClientScope? AcquireClientLocked()
     {
         if (!IsReady) return null;
@@ -170,6 +180,8 @@ public static class SyncService
 
             DetachClientLocked();
             _state = state;
+
+            _sessionCts ??= new CancellationTokenSource();
             _spaceKey = spaceKey;
             _deviceToken = token;
             _keyWrapStale = keyWrapStale;
@@ -217,6 +229,12 @@ public static class SyncService
         if (!state.Enabled || string.IsNullOrEmpty(state.KeyWrapJson) || store.Password is not { } password) return;
         try { spaceKey = SyncKeyWrap.Unwrap(SyncJson.DeserializeKeyWrap(state.KeyWrapJson), password); }
         catch (InvalidDataException) { spaceKey = null; keyWrapStale = true; }
+
+
+
+
+        catch (ArgumentException) { spaceKey = null; keyWrapStale = true; }
+        catch (System.Text.Json.JsonException) { spaceKey = null; keyWrapStale = true; }
     }
 
 
@@ -256,12 +274,25 @@ public static class SyncService
 
 
 
+            _sessionCts?.Cancel();
+            _sessionCts = null;
+
+
+
             DetachClientLocked();
             _spaceKey = null;
             _deviceToken = null;
             _keyWrapStale = false;
             _credentialUnavailable = false;
             _state = new SyncState();
+            _pairingRemoved = false;
+
+
+
+            _lastNotifiedStatus = default;
+            _lastNotifiedAt = default;
+            _lastRepeatableAuditStatus = default;
+            _lastRepeatableAuditAt = default;
         }
     }
 
@@ -437,6 +468,7 @@ public static class SyncService
         if (!SyncCredentialVault.Clear(state.SpaceId))
             SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.Error, 0, "device token not cleared", false));
         OnLocked();
+        lock (Gate) _pairingRemoved = true;
         TrySaveState(new SyncState());
     }
 
@@ -502,6 +534,19 @@ public static class SyncService
             SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.Error, 0, "keywrap rewrap round-trip failed", false));
             return RewrapOutcome.RoundTripFailed;
         }
+
+
+
+        catch (ArgumentException)
+        {
+            SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.Error, 0, "keywrap rewrap invalid record", false));
+            return RewrapOutcome.RoundTripFailed;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.Error, 0, "keywrap rewrap unreadable record", false));
+            return RewrapOutcome.RoundTripFailed;
+        }
         if (rewrapped is null)
         {
 
@@ -521,6 +566,7 @@ public static class SyncService
 
         SyncApiClient? client;
         ClientScope? scope;
+        CancellationToken ct = default;
         lock (Gate)
         {
 
@@ -529,6 +575,7 @@ public static class SyncService
                 SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.Error, 0, "session torn down during keywrap rewrap", false));
                 return RewrapOutcome.SessionTornDown;
             }
+            ct = _sessionCts?.Token ?? CancellationToken.None;
             scope = AcquireClientLocked();
             client = scope?.Client;
         }
@@ -545,7 +592,7 @@ public static class SyncService
                 return RewrapOutcome.OkLocalOnly;
             }
 
-            var remote = await GetKeyWrapWithRetryAsync(client).ConfigureAwait(false);
+            var remote = await GetKeyWrapWithRetryAsync(client, ct).ConfigureAwait(false);
             if (!remote.Success || remote.Value is null)
             {
 
@@ -566,7 +613,7 @@ public static class SyncService
                 return RewrapOutcome.OkLocalOnly;
             }
 
-            var put = await PutKeyWrapWithRetryAsync(client, rewrapped, remote.Value.Version).ConfigureAwait(false);
+            var put = await PutKeyWrapWithRetryAsync(client, rewrapped, remote.Value.Version, ct).ConfigureAwait(false);
             if (!put.Success)
             {
 
@@ -584,6 +631,12 @@ public static class SyncService
             SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.KeyRewrap, 0, "local+remote", true));
             return RewrapOutcome.Ok;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+
+
+            return RewrapOutcome.RoundTripFailed;
+        }
         finally { ReleaseClient(scope); }
     }
 
@@ -593,6 +646,7 @@ public static class SyncService
 
     private static RewrapOutcome? WriteKeyWrapLocal(SyncState state, string rewrapped)
     {
+        string? pendingJson, pendingPrev;
         lock (Gate)
         {
 
@@ -601,6 +655,9 @@ public static class SyncService
                 SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.Error, 0, "session torn down during keywrap rewrap", false));
                 return RewrapOutcome.SessionTornDown;
             }
+
+            pendingJson = state.PendingKeyWrapJson;
+            pendingPrev = state.PendingKeyWrapPrevious;
             state.KeyWrapJson = rewrapped;
             state.PendingKeyWrapJson = null;
             state.PendingKeyWrapPrevious = null;
@@ -608,6 +665,15 @@ public static class SyncService
         if (TrySaveState(state)) return null;
 
 
+
+        lock (Gate)
+        {
+            if (ReferenceEquals(_state, state))
+            {
+                state.PendingKeyWrapJson = pendingJson;
+                state.PendingKeyWrapPrevious = pendingPrev;
+            }
+        }
         SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.StateSaveFailed, 0, "keywrap rewrap", false));
         return RewrapOutcome.StateWriteFailed;
     }
@@ -655,10 +721,31 @@ public static class SyncService
 
 
 
-        var acquired = waitForTurn
-            ? await _pendingGate.WaitAsync(3000).ConfigureAwait(false)
-            : _pendingGate.Wait(0);
-        if (!acquired) return;
+
+
+
+
+
+        if (waitForTurn)
+        {
+            CancellationToken waitCt;
+            lock (Gate)
+            {
+                if (_sessionCts is null) return;
+                waitCt = _sessionCts.Token;
+            }
+            try { await _pendingGate.WaitAsync(waitCt).ConfigureAwait(false); }
+            catch (OperationCanceledException)
+            {
+
+                return;
+            }
+        }
+        else if (!_pendingGate.Wait(0))
+        {
+            return;
+        }
+        CancellationToken ct = default;
         try
         {
             SyncState state;
@@ -676,18 +763,21 @@ public static class SyncService
             lock (Gate)
             {
                 if (!ReferenceEquals(_state, state)) return;
+
+                if (_sessionCts is null) return;
+                ct = _sessionCts.Token;
                 scope = AcquirePendingClientLocked();
                 client = scope?.Client;
             }
             if (client is null) return;
             try
             {
-                var remote = await GetKeyWrapWithRetryAsync(client).ConfigureAwait(false);
+                var remote = await GetKeyWrapWithRetryAsync(client, ct).ConfigureAwait(false);
                 if (!remote.Success || remote.Value is null) return;
 
                 if (string.Equals(remote.Value.Json, pendingPrev, StringComparison.Ordinal))
                 {
-                    var put = await PutKeyWrapWithRetryAsync(client, pendingJson, remote.Value.Version).ConfigureAwait(false);
+                    var put = await PutKeyWrapWithRetryAsync(client, pendingJson, remote.Value.Version, ct).ConfigureAwait(false);
                     if (!put.Success) return;
                     var landed = WriteKeyWrapLocal(state, pendingJson);
                     if (landed is RewrapOutcome.SessionTornDown or RewrapOutcome.StateWriteFailed) return;
@@ -718,6 +808,11 @@ public static class SyncService
             }
             finally { ReleaseClient(scope); }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+
+
+        }
         catch (Exception ex)
         {
 
@@ -730,25 +825,25 @@ public static class SyncService
 
 
 
-    private static async Task<SyncApiResult<RemoteKeyWrap>> GetKeyWrapWithRetryAsync(SyncApiClient client)
+    private static async Task<SyncApiResult<RemoteKeyWrap>> GetKeyWrapWithRetryAsync(SyncApiClient client, CancellationToken ct = default)
     {
-        var r = await client.GetKeyWrapAsync().ConfigureAwait(false);
-        for (var attempt = 1; attempt <= 2 && !r.Success && r.TransportFailure; attempt++)
+        var r = await client.GetKeyWrapAsync(ct).ConfigureAwait(false);
+        for (var attempt = 1; attempt <= 2 && !r.Success && r.TransportFailure && !ct.IsCancellationRequested; attempt++)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt)).ConfigureAwait(false);
-            r = await client.GetKeyWrapAsync().ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), ct).ConfigureAwait(false);
+            r = await client.GetKeyWrapAsync(ct).ConfigureAwait(false);
         }
         return r;
     }
 
 
-    private static async Task<SyncApiResult<long>> PutKeyWrapWithRetryAsync(SyncApiClient client, string keyWrapJson, long ifMatchVersion)
+    private static async Task<SyncApiResult<long>> PutKeyWrapWithRetryAsync(SyncApiClient client, string keyWrapJson, long ifMatchVersion, CancellationToken ct = default)
     {
-        var r = await client.PutKeyWrapAsync(keyWrapJson, ifMatchVersion).ConfigureAwait(false);
-        for (var attempt = 1; attempt <= 2 && !r.Success && r.TransportFailure; attempt++)
+        var r = await client.PutKeyWrapAsync(keyWrapJson, ifMatchVersion, ct).ConfigureAwait(false);
+        for (var attempt = 1; attempt <= 2 && !r.Success && r.TransportFailure && !ct.IsCancellationRequested; attempt++)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt)).ConfigureAwait(false);
-            r = await client.PutKeyWrapAsync(keyWrapJson, ifMatchVersion).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), ct).ConfigureAwait(false);
+            r = await client.PutKeyWrapAsync(keyWrapJson, ifMatchVersion, ct).ConfigureAwait(false);
         }
         return r;
     }
@@ -801,6 +896,14 @@ public static class SyncService
 
     public static async Task<SyncRoundOutcome> SyncNowAsync(bool force = false)
     {
+
+
+
+        SyncState snapshot;
+        lock (Gate) snapshot = _state;
+        if (!snapshot.Enabled)
+            return new SyncRoundOutcome(SyncRoundStatus.Disabled, "sync is off");
+
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
             return new SyncRoundOutcome(SyncRoundStatus.NoOp, "a round is already running", Busy: true);
 
@@ -810,7 +913,10 @@ public static class SyncService
         if (!IsReady)
         {
             Interlocked.Exchange(ref _busy, 0);
-            return new SyncRoundOutcome(SyncRoundStatus.WaitUnlocked, "not ready");
+
+
+
+            return Publish(new SyncRoundOutcome(SyncRoundStatus.WaitUnlocked, "not ready"));
         }
 
 
@@ -837,7 +943,23 @@ public static class SyncService
 
 
 
-            if (!string.IsNullOrEmpty(state.PendingKeyWrapJson))
+
+
+            if (client is null)
+                return Publish(new SyncRoundOutcome(SyncRoundStatus.WaitUnlocked, "not ready"));
+
+
+
+
+
+            bool pendingSessionCurrent;
+            bool pendingEnabled;
+            lock (Gate)
+            {
+                pendingSessionCurrent = ReferenceEquals(_state, state);
+                pendingEnabled = state.Enabled;
+            }
+            if (pendingSessionCurrent && pendingEnabled && !string.IsNullOrEmpty(state.PendingKeyWrapJson))
                 await TryPublishPendingAsync().ConfigureAwait(false);
 
             var store = App.Store;
@@ -874,8 +996,18 @@ public static class SyncService
                 if (save == StateSaveOutcome.WriteFailed)
                     SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.StateSaveFailed, outcome.RemoteVersion, "sync-state.json", ok: false));
                 else if (save == StateSaveOutcome.SessionTornDown)
-                    SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.Error, outcome.RemoteVersion,
-                        "sync-state.json not written - the pairing was removed during this round", ok: false));
+                {
+
+
+
+
+
+                    bool pairingRemoved;
+                    lock (Gate) pairingRemoved = _pairingRemoved;
+                    if (pairingRemoved)
+                        SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.Error, outcome.RemoteVersion,
+                            "sync-state.json not written - the pairing was removed during this round", ok: false));
+                }
             }
 
 
@@ -1426,6 +1558,49 @@ public static class SyncService
     {
         try
         {
+
+
+
+
+            SyncState? sessionState;
+            lock (Gate)
+                sessionState = string.IsNullOrEmpty(_state.SpaceId) ? null : _state;
+
+            if (sessionState is not null)
+            {
+                bool was;
+                bool saved;
+                bool current;
+                lock (Gate)
+                {
+                    current = ReferenceEquals(_state, sessionState);
+                    was = sessionState.RestorePendingConfirm;
+                    if (current && !was)
+                    {
+                        sessionState.RestorePendingConfirm = true;
+                        saved = TrySaveState(sessionState);
+                    }
+                    else
+                    {
+                        saved = was;
+                    }
+                }
+                if (current)
+                {
+                    if (saved) return true;
+                    lock (Gate)
+                    {
+                        if (ReferenceEquals(_state, sessionState) && !was)
+                            sessionState.RestorePendingConfirm = false;
+                    }
+                    SyncAuditLog.WriteOrdered(Audit(sessionState, SyncAuditEvents.StateSaveFailed, 0, "restore pending confirm", ok: false));
+                    return false;
+                }
+
+
+            }
+
+
             var state = StateFile.Load();
             if (string.IsNullOrEmpty(state.SpaceId)) return true;
             if (state.RestorePendingConfirm) return true;
@@ -1438,7 +1613,6 @@ public static class SyncService
                 SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.StateSaveFailed, 0, "restore pending confirm", ok: false));
                 return false;
             }
-            lock (Gate) { if (!string.IsNullOrEmpty(_state.SpaceId)) _state.RestorePendingConfirm = true; }
             return true;
         }
         catch (IOException) { return false; }
@@ -1540,8 +1714,15 @@ public static class SyncService
                 if (save == StateSaveOutcome.WriteFailed)
                     SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.StateSaveFailed, 0, "sync-state.json", ok: false));
                 else if (save == StateSaveOutcome.SessionTornDown)
-                    SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.Error, 0,
-                        "sync-state.json not written - the pairing was removed during this round", ok: false));
+                {
+
+
+                    bool pairingRemoved;
+                    lock (Gate) pairingRemoved = _pairingRemoved;
+                    if (pairingRemoved)
+                        SyncAuditLog.WriteOrdered(Audit(state, SyncAuditEvents.Error, 0,
+                            "sync-state.json not written - the pairing was removed during this round", ok: false));
+                }
             }
 
 

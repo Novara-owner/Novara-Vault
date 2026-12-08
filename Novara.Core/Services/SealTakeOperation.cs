@@ -361,6 +361,13 @@ public sealed class SealTakeOperation
             var digest = Convert.ToHexString(read.PlaintextSha256).ToLowerInvariant();
             if (!string.Equals(digest, item.ContentSha256, StringComparison.Ordinal))
                 throw new SealCorruptException(SealCorruptReason.ContentDigest);
+
+
+
+
+
+
+            output.Flush(flushToDisk: true);
         }
         finally
         {

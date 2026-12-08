@@ -308,6 +308,32 @@ public class SealRecoveryTests
     }
 
     [Fact]
+    public async Task ReseatingConsumedTheOriginal_DiscardIsAllowedWithoutAReprobe()
+    {
+
+
+
+        using var dir = new TempDir();
+        var paths = NewPaths(dir);
+        var source = Path.Combine(dir.Root, "resealed.bin");
+        File.WriteAllText(source, "original");
+
+        var id = HexId(30);
+        WriteContainer(paths.SealingPath(id), id, [7, 7, 7]);
+        var journal = JournalWith(SealRecord(30, SealJournalPhase.SealBegin, source, Draft("")));
+        var plan = SealRecovery.Plan(journal, SealIndex.Empty, new SealFileProbe(paths, SealIndex.Empty));
+        var action = Assert.Single(plan.Actions, a => a.Kind == SealRecoveryActionKind.OfferRetrySeal);
+
+        File.Delete(source);
+
+        Assert.True(await SealRecovery.ResolveAsync(
+            SealIndex.Empty, journal, paths, Vmk, action, SealRecoveryChoice.DiscardStaging,
+            new SealFileProbe(paths, SealIndex.Empty), sourceConsumed: true));
+        Assert.Empty(SealJournal.Load(paths.Journal, Vmk).Records);
+        Assert.False(File.Exists(paths.SealingPath(id)));
+    }
+
+    [Fact]
     public void AVerifiedContainerWithTheOriginalGone_CompletesFromTheJournal()
     {
         using var dir = new TempDir();

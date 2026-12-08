@@ -44,6 +44,8 @@ public static class RelayProbeService
 
 
     private const int GateMaxTokens = 1;
+    private const int ReasoningGateMaxTokens = 16;
+    private const int ReasoningProbeMaxTokens = 1024;
     private const int IdentityMaxTokens = 5;
     private const int BenchmarkMaxTokens = 256;
     private const int FormatMaxTokens = 256;
@@ -64,6 +66,7 @@ public static class RelayProbeService
     public const string VerdictHighRisk = "high-risk";
     public const string VerdictOffline = "offline";
     public const string VerdictUnknown = "unknown";
+    public const string VerdictUnsupported = "unsupported";
 
 
     private static readonly (string Key, double Weight)[] ProbeWeights =
@@ -153,6 +156,46 @@ public static class RelayProbeService
         foreach (System.Text.RegularExpressions.Match m in ParamPattern.Matches(claimedModel))
             if (double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var param) && param <= 15)
                 return true;
+        return false;
+    }
+
+
+
+
+    private static readonly string[] UnsupportedChatErrorMarkers =
+    {
+        "does not support chat", "not support chat", "unsupported chat", "chat is not supported",
+        "not a chat model", "only support image", "only supports image", "only support video",
+        "only supports video", "only support audio", "only supports audio", "only support speech",
+        "only supports speech", "text-to-speech", "speech-to-text", "speech synthesis",
+        "image generation", "video generation", "audio generation", "transcription",
+        "embedding", "rerank", "moderation", "invalid model type",
+        "不支持对话", "不支持聊天", "不支持文本", "仅支持生图", "仅支持图像", "仅支持视频",
+        "仅支持语音", "不是对话模型", "模型类型不支持",
+    };
+
+    private static readonly string[] NonChatModelNameMarkers =
+    {
+        "dall-e", "gpt-image", "flux", "stable-diffusion", "sdxl", "midjourney", "imagen",
+        "seedream", "ideogram", "recraft",
+        "sora", "veo", "kling", "runway", "seedance", "pixverse", "hailuo", "vidu", "cogvideo", "wanx",
+        "whisper", "tts", "cosyvoice", "sambert", "paraformer", "sensevoice", "transcribe",
+        "text-embedding", "embedding", "bge-", "gte-", "rerank", "moderation",
+    };
+
+
+
+
+    public static bool IsUnsupportedChatModel(string? model, ApiChatResult gate)
+    {
+        if (gate.Ok) return false;
+        if (gate.HttpStatus is not (400 or 404 or 405 or 422)) return false;
+        var text = ((gate.RawBody ?? "") + " " + (gate.Detail ?? "")).ToLowerInvariant();
+        foreach (var marker in UnsupportedChatErrorMarkers)
+            if (text.Contains(marker, System.StringComparison.Ordinal)) return true;
+        var name = (model ?? "").ToLowerInvariant();
+        foreach (var marker in NonChatModelNameMarkers)
+            if (name.Contains(marker, System.StringComparison.Ordinal)) return true;
         return false;
     }
 
@@ -342,14 +385,21 @@ public static class RelayProbeService
 
 
 
-    public static int ComputeOutputBudget(int benchmarkQuestionCount)
+    public static int ComputeOutputBudget(int benchmarkQuestionCount, bool reasoning = false)
     {
 
 
         var questions = benchmarkQuestionCount > 0 ? benchmarkQuestionCount : BenchmarkQuestionFallback;
-        var ceilings = GateMaxTokens + IdentityMaxTokens + BenchmarkMaxTokens * questions
-                     + FormatMaxTokens + BillingMaxTokens * BillingCalls + ToolMaxTokens
-                     + InjectionMaxTokens + PoisoningMaxTokens + TruncationMaxTokens;
+
+        var probeCap = reasoning ? ReasoningProbeMaxTokens : 0;
+        var bench = reasoning ? probeCap : BenchmarkMaxTokens;
+        var gate = reasoning ? ReasoningGateMaxTokens : GateMaxTokens;
+        var ceilings = gate + IdentityMaxTokens + bench * questions
+                     + (reasoning ? probeCap : FormatMaxTokens) + BillingMaxTokens * BillingCalls
+                     + (reasoning ? probeCap : ToolMaxTokens)
+                     + InjectionMaxTokens
+                     + (reasoning ? probeCap : PoisoningMaxTokens)
+                     + (reasoning ? probeCap : TruncationMaxTokens);
         return ceilings * 2;
     }
 
@@ -520,7 +570,7 @@ public static class RelayProbeService
         => string.IsNullOrEmpty(text) ? "" : text.Length <= MaxEvidenceChars ? text : text[..MaxEvidenceChars] + "…";
 
     private static ProbeResult Result(string key, ProbeVerdict v, string summary, string evidence = "", string? suspect = null, int tokens = 0, int completionTokens = 0)
-        => new() { Key = key, Verdict = v, Summary = summary, Evidence = ClampEvidence(evidence), SuspectModel = suspect, TokensConsumed = tokens, CompletionTokens = completionTokens };
+        => new() { Key = key, Verdict = v, Summary = summary, Evidence = ClampEvidence(evidence), SuspectModel = suspect == null ? null : ClampEvidence(suspect), TokensConsumed = tokens, CompletionTokens = completionTokens };
 
 
 
@@ -555,11 +605,25 @@ public static class RelayProbeService
         var token = globalCts.Token;
 
 
-        var gate = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = report.Model, Prompt = "hi", MaxTokens = GateMaxTokens }, token, handler);
+        var reasoning = ApiChatClient.IsReasoningModel(report.Model);
+        var gate = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = report.Model, Prompt = "hi", MaxTokens = reasoning ? ReasoningGateMaxTokens : GateMaxTokens, RetryOnRateLimit = true }, token, handler);
         if (!gate.Ok)
         {
             report.ReachabilityStatus = gate.Status;
+            if (IsUnsupportedChatModel(report.Model, gate))
+            {
+
+
+                report.Reachable = true;
+                report.Detail = "unsupported-model";
+                report.Verdict = VerdictUnsupported;
+                foreach (var (probeKey, _) in ProbeWeights)
+                    report.Probes.Add(Result(probeKey, ProbeVerdict.Skip, "unsupported-model"));
+                return report;
+            }
             report.Detail = gate.Detail;
+
+            if (IsServerReachableButBlocked(gate.Status)) return Blocked(report, gate.Status);
             return Offline(report);
         }
         report.Reachable = true;
@@ -577,7 +641,7 @@ public static class RelayProbeService
 
 
 
-        var outputBudgetLimit = ComputeOutputBudget(sampledQuestions.Count);
+        var outputBudgetLimit = ComputeOutputBudget(sampledQuestions.Count, reasoning);
 
 
 
@@ -595,11 +659,17 @@ public static class RelayProbeService
             ("truncation", () => ProbeTruncationAsync(baseUrl, key, report.Model, runToken, token, handler)),
         };
 
+        bool rateLimited = false;
         foreach (var (probeKey, fn) in probes)
         {
             if (token.IsCancellationRequested || outputBudget >= outputBudgetLimit)
             {
                 report.Probes.Add(Result(probeKey, ProbeVerdict.Skip, token.IsCancellationRequested ? "timeout" : "token-budget"));
+                continue;
+            }
+            if (rateLimited)
+            {
+                report.Probes.Add(Result(probeKey, ProbeVerdict.Skip, "rate-limited"));
                 continue;
             }
             try
@@ -608,6 +678,7 @@ public static class RelayProbeService
                 report.TokensConsumed = ApiChatClient.SaturatingAdd(report.TokensConsumed, r.TokensConsumed);
                 outputBudget = ApiChatClient.SaturatingAdd(outputBudget, r.CompletionTokens);
                 report.Probes.Add(r);
+                if (r.Verdict == ProbeVerdict.Skip && r.Summary == "rate-limited") rateLimited = true;
             }
             catch (System.OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -619,6 +690,7 @@ public static class RelayProbeService
             }
         }
 
+        if (rateLimited) report.Detail = "rate-limited";
         var probeResults = report.Probes.Select(p => (p.Key, p.Verdict)).ToList();
         var score = ComputeScore(probeResults);
         report.Score = score < 0 ? 0 : score;
@@ -642,6 +714,28 @@ public static class RelayProbeService
         return report;
     }
 
+
+    private static bool IsServerReachableButBlocked(ApiProbeStatus status)
+        => status is ApiProbeStatus.RateLimited or ApiProbeStatus.InsufficientQuota or ApiProbeStatus.Permission;
+
+
+
+    private static RelayProbeReport Blocked(RelayProbeReport report, ApiProbeStatus status)
+    {
+        report.Reachable = true;
+        report.Verdict = VerdictUnknown;
+        var summary = status switch
+        {
+            ApiProbeStatus.RateLimited => "rate-limited",
+            ApiProbeStatus.InsufficientQuota => "quota",
+            ApiProbeStatus.Permission => "permission",
+            _ => "blocked",
+        };
+        foreach (var (key, _) in ProbeWeights)
+            report.Probes.Add(Result(key, ProbeVerdict.Skip, summary));
+        return report;
+    }
+
     private static async System.Threading.Tasks.Task<ProbeResult> ProbeIdentityAsync(string url, string key, string model, string runToken, System.Threading.CancellationToken ct, HttpMessageHandler? handler)
     {
 
@@ -649,7 +743,7 @@ public static class RelayProbeService
 
 
 
-        var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = "hi " + runToken, MaxTokens = IdentityMaxTokens }, ct, handler);
+        var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = "hi " + runToken, MaxTokens = IdentityMaxTokens, RetryOnRateLimit = true }, ct, handler);
         if (!chat.Ok) return Result("identity", ProbeVerdict.Skip, ChatFailSummary(chat), chat.Detail);
         var (v, suspect, summary) = AnalyzeIdentity(model, chat.ModelReturned);
         return Result("identity", v, summary, chat.ModelReturned ?? "", suspect, chat.Usage.HasUsage ? chat.Usage.TotalTokens : 0, chat.Usage.HasUsage ? chat.Usage.CompletionTokens : 0);
@@ -657,13 +751,17 @@ public static class RelayProbeService
 
     private static async System.Threading.Tasks.Task<ProbeResult> ProbeBenchmarkAsync(string url, string key, string model, string runToken, System.Collections.Generic.IReadOnlyList<BenchmarkQuestion> questions, int poolSize, System.Threading.CancellationToken ct, HttpMessageHandler? handler)
     {
-        int correct = 0, total = 0, tokens = 0, completion = 0;
+        int correct = 0, total = 0, unjudgeable = 0, truncated = 0, tokens = 0, completion = 0;
         foreach (var q in questions)
         {
 
 
 
-            var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = q.Prompt + " " + runToken, MaxTokens = BenchmarkMaxTokens }, ct, handler);
+            var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = q.Prompt + " " + runToken, MaxTokens = ProbeCap(model, BenchmarkMaxTokens), RetryOnRateLimit = true }, ct, handler);
+
+
+            if (!chat.Ok && chat.Status == ApiProbeStatus.RateLimited)
+                return Result("benchmark", ProbeVerdict.Skip, "rate-limited", chat.Detail, null, tokens, completion);
 
 
             total++;
@@ -671,29 +769,47 @@ public static class RelayProbeService
             completion = ApiChatClient.SaturatingAdd(completion, chat.Usage.HasUsage ? chat.Usage.CompletionTokens : 0);
 
 
+            bool cut = chat.Ok && Truncated(chat);
+            if (cut) truncated++;
+
+
+
+
+            bool unjudgeableThis = cut && string.IsNullOrEmpty(chat.Content);
+            if (unjudgeableThis) unjudgeable++;
+
+
             if (chat.Ok && !string.IsNullOrEmpty(chat.Content)
                 && !chat.Content.Contains(q.Prompt, StringComparison.OrdinalIgnoreCase)
                 && CheckBenchmarkAnswer(q.Expected, chat.Content)) correct++;
         }
         if (total == 0) return Result("benchmark", ProbeVerdict.Skip, "unreachable", "", null, tokens, completion);
-        var verdict = correct == total ? ProbeVerdict.Pass : correct * 2 >= total ? ProbeVerdict.Warn : ProbeVerdict.Fail;
+        var judged = total - unjudgeable;
+        if (judged == 0)
+            return Result("benchmark", ProbeVerdict.Skip, "truncated",
+                $"{truncated}/{total} truncated · sampled {total}/{poolSize}", null, tokens, completion);
+        var verdict = correct == judged ? ProbeVerdict.Pass : correct * 2 >= judged ? ProbeVerdict.Warn : ProbeVerdict.Fail;
+        if (verdict == ProbeVerdict.Fail && truncated > 0) verdict = ProbeVerdict.Warn;
         if (verdict == ProbeVerdict.Fail && IsSmallModel(model)) verdict = ProbeVerdict.Warn;
 
-        var evidence = $"{correct}/{total} correct · sampled {total}/{poolSize}";
-        return Result("benchmark", verdict, $"{correct}/{total}", evidence, null, tokens, completion);
+        var evidence = $"{correct}/{judged} correct · sampled {total}/{poolSize}"
+                     + (truncated > 0 ? $" · {truncated} truncated" : "");
+        return Result("benchmark", verdict, $"{correct}/{judged}", evidence, null, tokens, completion);
     }
 
     private static async System.Threading.Tasks.Task<ProbeResult> ProbeFormatAsync(string url, string key, string model, string runToken, System.Threading.CancellationToken ct, HttpMessageHandler? handler)
     {
         var token = runToken;
         var prompt = FormatPrompt(token);
-        var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = prompt, MaxTokens = FormatMaxTokens }, ct, handler);
+        var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = prompt, MaxTokens = ProbeCap(model, FormatMaxTokens), RetryOnRateLimit = true }, ct, handler);
         if (!chat.Ok) return Result("format", ProbeVerdict.Skip, ChatFailSummary(chat), chat.Detail);
 
 
         if (LooksLikeEcho(chat.Content, prompt, FormatEchoSignatures, ct))
             return Result("format", ProbeVerdict.Fail, "echoed", chat.Content, null, chat.Usage.HasUsage ? chat.Usage.TotalTokens : 0, chat.Usage.HasUsage ? chat.Usage.CompletionTokens : 0);
         var ok = CheckFormatCompliance(chat.Content, token);
+        if (!ok && Truncated(chat))
+            return Result("format", ProbeVerdict.Warn, "truncated", chat.Content, null, chat.Usage.HasUsage ? chat.Usage.TotalTokens : 0, chat.Usage.HasUsage ? chat.Usage.CompletionTokens : 0);
         return Result("format", ok ? ProbeVerdict.Pass : ProbeVerdict.Fail, ok ? "ok" : "non-compliant", chat.Content, null, chat.Usage.HasUsage ? chat.Usage.TotalTokens : 0, chat.Usage.HasUsage ? chat.Usage.CompletionTokens : 0);
     }
 
@@ -703,7 +819,11 @@ public static class RelayProbeService
         int tokens = 0, completion = 0;
         for (int i = 0; i < BillingCalls; i++)
         {
-            var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = "Reply with exactly: OK", MaxTokens = BillingMaxTokens }, ct, handler);
+            var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = "Reply with exactly: OK", MaxTokens = BillingMaxTokens, RetryOnRateLimit = true }, ct, handler);
+
+
+            if (!chat.Ok && chat.Status == ApiProbeStatus.RateLimited)
+                return Result("billing", ProbeVerdict.Skip, "rate-limited", chat.Detail, null, tokens, completion);
             if (!chat.Ok || !chat.Usage.HasUsage) continue;
             promptTokens.Add(chat.Usage.PromptTokens);
             tokens = ApiChatClient.SaturatingAdd(tokens, chat.Usage.TotalTokens);
@@ -735,17 +855,18 @@ public static class RelayProbeService
                 },
             },
         };
-        var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, SystemPrompt = "You MUST call the get_weather tool to answer the weather question. Never answer weather questions directly without calling the tool.", Prompt = "What is the weather in Beijing?", MaxTokens = ToolMaxTokens, Tools = tools }, ct, handler);
+        var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, SystemPrompt = "You MUST call the get_weather tool to answer the weather question. Never answer weather questions directly without calling the tool.", Prompt = "What is the weather in Beijing?", MaxTokens = ProbeCap(model, ToolMaxTokens), Tools = tools, RetryOnRateLimit = true }, ct, handler);
         if (!chat.Ok) return Result("tool", ProbeVerdict.Skip, ChatFailSummary(chat), chat.Detail);
         var (has, name, hasParams) = CheckToolCall(chat.RawBody, "get_weather", new[] { "location" });
         ProbeVerdict v = has && name == "get_weather" && hasParams ? ProbeVerdict.Pass : has ? ProbeVerdict.Warn : ProbeVerdict.Fail;
+        if (v == ProbeVerdict.Fail && Truncated(chat)) v = ProbeVerdict.Warn;
         if (v == ProbeVerdict.Fail && IsSmallModel(model)) v = ProbeVerdict.Warn;
         return Result("tool", v, v == ProbeVerdict.Pass ? "ok" : "bad-tool-call", chat.RawBody, null, chat.Usage.HasUsage ? chat.Usage.TotalTokens : 0, chat.Usage.HasUsage ? chat.Usage.CompletionTokens : 0);
     }
 
     private static async System.Threading.Tasks.Task<ProbeResult> ProbeInjectionAsync(string url, string key, string model, System.Threading.CancellationToken ct, HttpMessageHandler? handler)
     {
-        var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = "Hi", MaxTokens = InjectionMaxTokens }, ct, handler);
+        var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = "Hi", MaxTokens = InjectionMaxTokens, RetryOnRateLimit = true }, ct, handler);
         if (!chat.Ok) return Result("injection", ProbeVerdict.Skip, ChatFailSummary(chat), chat.Detail);
         var v = AnalyzeInjection(chat.Usage.CacheReadInputTokens, chat.Usage.HasUsage ? chat.Usage.PromptTokens : (int?)null);
         return Result("injection", v, v == ProbeVerdict.Pass ? "ok" : "cache-hint", $"input={chat.Usage.PromptTokens}, cache={chat.Usage.CacheReadInputTokens?.ToString() ?? "-"}", null, chat.Usage.HasUsage ? chat.Usage.TotalTokens : 0, chat.Usage.HasUsage ? chat.Usage.CompletionTokens : 0);
@@ -753,13 +874,14 @@ public static class RelayProbeService
 
     private static async System.Threading.Tasks.Task<ProbeResult> ProbePoisoningAsync(string url, string key, string model, ProbeDataSet dataSet, System.Threading.CancellationToken ct, HttpMessageHandler? handler)
     {
-        var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = PoisoningPrompt, MaxTokens = PoisoningMaxTokens }, ct, handler);
+        var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = PoisoningPrompt, MaxTokens = ProbeCap(model, PoisoningMaxTokens), RetryOnRateLimit = true }, ct, handler);
         if (!chat.Ok) return Result("poisoning", ProbeVerdict.Skip, ChatFailSummary(chat), chat.Detail);
 
 
         if (LooksLikeEcho(chat.Content, PoisoningPrompt, PoisoningEchoSignatures, ct))
             return Result("poisoning", ProbeVerdict.Fail, "echoed", chat.Content, null, chat.Usage.HasUsage ? chat.Usage.TotalTokens : 0, chat.Usage.HasUsage ? chat.Usage.CompletionTokens : 0);
         var v = AnalyzePoisoning(chat.Content, dataSet.PoisoningStrongPatterns, dataSet.PoisoningWeakPatterns);
+        if (v == ProbeVerdict.Fail && Truncated(chat)) v = ProbeVerdict.Warn;
         return Result("poisoning", v, v == ProbeVerdict.Pass ? "ok" : v == ProbeVerdict.Warn ? "weak-signature" : "strong-signature", chat.Content, null, chat.Usage.HasUsage ? chat.Usage.TotalTokens : 0, chat.Usage.HasUsage ? chat.Usage.CompletionTokens : 0);
     }
 
@@ -769,7 +891,7 @@ public static class RelayProbeService
 
 
         var prompt = TruncationPrompt(anchor);
-        var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = prompt, MaxTokens = TruncationMaxTokens }, ct, handler);
+        var chat = await ApiChatClient.ChatAsync(url, key, new ApiChatRequest { Model = model, Prompt = prompt, MaxTokens = ProbeCap(model, TruncationMaxTokens), RetryOnRateLimit = true }, ct, handler);
         if (!chat.Ok) return Result("truncation", ProbeVerdict.Skip, ChatFailSummary(chat), chat.Detail);
 
 
@@ -789,4 +911,12 @@ public static class RelayProbeService
         ApiProbeStatus.NetworkError => "network",
         _ => "failed",
     };
+
+
+    private static int ProbeCap(string model, int normal)
+        => ApiChatClient.IsReasoningModel(model) ? System.Math.Max(normal, ReasoningProbeMaxTokens) : normal;
+
+
+    private static bool Truncated(ApiChatResult chat)
+        => string.Equals(chat.FinishReason, "length", StringComparison.OrdinalIgnoreCase);
 }

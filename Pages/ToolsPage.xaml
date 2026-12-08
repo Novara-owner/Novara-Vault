@@ -880,7 +880,10 @@
                         <TextBlock x:Name="ConnectPwdDesc" FontSize="13" LineHeight="20" TextWrapping="Wrap" Foreground="{ThemeResource AppTextSecondaryBrush}" />
                         <CheckBox x:Name="ConnectPwdUseLock" Margin="0,12,0,0" FontSize="13" Foreground="{ThemeResource AppTextSecondaryBrush}" Checked="ConnectPwdUseLock_Changed" Unchecked="ConnectPwdUseLock_Changed" />
                         <StackPanel Margin="0,12,0,0" Spacing="8">
+
+                            <TextBlock x:Name="ConnectPwdPasswordLabel" FontSize="12" FontWeight="Medium" Foreground="{ThemeResource AppTextSecondaryBrush}" />
                             <PasswordBox x:Name="ConnectPwdPasswordBox" Style="{StaticResource NovaraPasswordBoxStyle}" FontSize="14" PasswordChanged="ConnectPwdPasswordBox_PasswordChanged" />
+                            <TextBlock x:Name="ConnectPwdConfirmLabel" FontSize="12" FontWeight="Medium" Foreground="{ThemeResource AppTextSecondaryBrush}" />
                             <PasswordBox x:Name="ConnectPwdConfirmBox" Style="{StaticResource NovaraPasswordBoxStyle}" FontSize="14" PasswordChanged="ConnectPwdConfirmBox_PasswordChanged" />
                             <TextBlock x:Name="ConnectPwdStrengthText" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
                             <TextBlock x:Name="ConnectPwdStrengthHint" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource AppTextTertiaryBrush}" />
@@ -1281,8 +1284,11 @@
                                    Foreground="{ThemeResource AppDangerTextBrush}" Margin="0,6,0,0" Visibility="Collapsed" />
                     </StackPanel>
                     <StackPanel Margin="0,12,0,0" Spacing="8">
+
+                        <TextBlock x:Name="EncPasswordLabel" FontSize="12" FontWeight="Medium" Foreground="{ThemeResource AppTextSecondaryBrush}" />
                         <PasswordBox x:Name="EncPasswordBox" Style="{StaticResource NovaraPasswordBoxStyle}"
                                      PasswordChanged="EncPasswordBox_TextChanged" />
+                        <TextBlock x:Name="EncConfirmLabel" FontSize="12" FontWeight="Medium" Foreground="{ThemeResource AppTextSecondaryBrush}" />
                         <PasswordBox x:Name="EncConfirmBox" Style="{StaticResource NovaraPasswordBoxStyle}"
                                      PasswordChanged="EncConfirmBox_TextChanged" />
                         <TextBlock x:Name="EncStrengthText" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" />
@@ -1795,7 +1801,7 @@
                     </Grid.RowDefinitions>
                     <TextBlock Grid.Row="0" Text="{x:Bind app:App.GetString(\'Setting_Backup_Restart_Title\')}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="18" FontWeight="SemiBold" Foreground="{ThemeResource AppPrimaryButtonBrush}" />
                     <TextBlock Grid.Row="1" Text="{x:Bind app:App.GetString(\'Setting_Backup_Restart_Tip\')}" FontSize="14" Foreground="{ThemeResource AppTextSecondaryBrush}" TextWrapping="Wrap" LineHeight="22" TextAlignment="Center" Margin="0,20,0,0" />
-                    <Button Grid.Row="2" Margin="0,24,0,0" HorizontalAlignment="Center" Width="180" Height="40"
+                    <Button Grid.Row="2" Margin="0,24,0,0" HorizontalAlignment="Center" Width="160" Height="40"
                             Style="{StaticResource NovaraPrimaryButtonStyle}"
                             CornerRadius="10" FontSize="14"
                             Click="BackupRestartOk_Click">
@@ -2704,10 +2710,10 @@
 
 
                     <Grid Grid.Row="5" Margin="0,20,0,0">
-                        <Button x:Name="SyncTakeRemoteButton" HorizontalAlignment="Left" Width="190" Height="40" Style="{StaticResource NovaraOutlineButtonStyle}" CornerRadius="10" FontSize="14" Click="SyncTakeRemote_Click">
+                        <Button x:Name="SyncTakeRemoteButton" HorizontalAlignment="Left" Width="160" Height="40" Style="{StaticResource NovaraOutlineButtonStyle}" CornerRadius="10" FontSize="14" Click="SyncTakeRemote_Click">
                             <TextBlock x:Name="SyncTakeRemoteText" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
-                        <Button x:Name="SyncKeepLocalButton" HorizontalAlignment="Right" Width="190" Height="40" Style="{StaticResource NovaraPrimaryButtonStyle}" CornerRadius="10" FontSize="14" Click="SyncKeepLocal_Click">
+                        <Button x:Name="SyncKeepLocalButton" HorizontalAlignment="Right" Width="160" Height="40" Style="{StaticResource NovaraPrimaryButtonStyle}" CornerRadius="10" FontSize="14" Click="SyncKeepLocal_Click">
                             <TextBlock x:Name="SyncKeepLocalText" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
                     </Grid>
@@ -2939,10 +2945,10 @@
 
 
                     <Grid Grid.Row="3" Margin="0,20,0,0">
-                        <Button x:Name="SyncReadAccessIssueButton" Width="224" Height="40" HorizontalAlignment="Left" Style="{StaticResource NovaraPrimaryButtonStyle}" CornerRadius="10" FontSize="14" Click="SyncReadAccessIssue_Click">
+                        <Button x:Name="SyncReadAccessIssueButton" Width="160" Height="40" HorizontalAlignment="Left" Style="{StaticResource NovaraPrimaryButtonStyle}" CornerRadius="10" FontSize="14" Click="SyncReadAccessIssue_Click">
                             <TextBlock x:Name="SyncReadAccessIssueText" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
-                        <Button x:Name="SyncReadAccessRevokeButton" Width="224" Height="40" HorizontalAlignment="Right" Style="{StaticResource NovaraDangerButtonStyle}" CornerRadius="10" FontSize="14" Click="SyncReadAccessRevoke_Click">
+                        <Button x:Name="SyncReadAccessRevokeButton" Width="160" Height="40" HorizontalAlignment="Right" Style="{StaticResource NovaraDangerButtonStyle}" CornerRadius="10" FontSize="14" Click="SyncReadAccessRevoke_Click">
                             <TextBlock x:Name="SyncReadAccessRevokeText" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
                     </Grid>
@@ -3026,10 +3032,10 @@
                     </ScrollViewer>
 
                     <Grid Grid.Row="3" Margin="0,20,0,0">
-                        <Button x:Name="SyncEditAccessIssueButton" Width="224" Height="40" HorizontalAlignment="Left" Style="{StaticResource NovaraPrimaryButtonStyle}" CornerRadius="10" FontSize="14" Click="SyncEditAccessIssue_Click">
+                        <Button x:Name="SyncEditAccessIssueButton" Width="160" Height="40" HorizontalAlignment="Left" Style="{StaticResource NovaraPrimaryButtonStyle}" CornerRadius="10" FontSize="14" Click="SyncEditAccessIssue_Click">
                             <TextBlock x:Name="SyncEditAccessIssueText" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
-                        <Button x:Name="SyncEditAccessRevokeButton" Width="224" Height="40" HorizontalAlignment="Right" Style="{StaticResource NovaraDangerButtonStyle}" CornerRadius="10" FontSize="14" Click="SyncEditAccessRevoke_Click">
+                        <Button x:Name="SyncEditAccessRevokeButton" Width="160" Height="40" HorizontalAlignment="Right" Style="{StaticResource NovaraDangerButtonStyle}" CornerRadius="10" FontSize="14" Click="SyncEditAccessRevoke_Click">
                             <TextBlock x:Name="SyncEditAccessRevokeText" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
                     </Grid>

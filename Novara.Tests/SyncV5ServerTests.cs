@@ -246,6 +246,21 @@ public class SyncV5ServerTests : IDisposable
         Assert.Equal(800, store.ChunkSizes(spaceId).Values.Sum());
     }
 
+    [Fact]
+    public void PutChunk_OverThePerChunkLimit_IsPayloadTooLarge413_NotBadRequest()
+    {
+
+
+        var (service, store, _, spaceId, _) = NewPairedServer();
+        var id = new string('a', 64);
+        var data = new byte[SpaceService.MaxChunkBytes + 1];
+
+        var res = service.PutChunk(store.GetSpace(spaceId)!, id, data);
+
+        Assert.Equal(SyncErrorCode.PayloadTooLarge, res.Error);
+        Assert.Equal(SpaceService.MaxChunkBytes, res.LimitBytes);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -365,6 +380,78 @@ public class SyncV5ServerTests : IDisposable
         var v4 = store.GetVersions(spaceId).Single(v => v.Version == 1);
         Assert.True(v4.Retained);
         Assert.NotNull(store.ReadBlob(spaceId, v4));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ChunkQuota_PrunesOrphanedChunks_BeforeEvictingHistoryOrRefusing(bool fileBackend)
+    {
+
+
+
+
+
+        ISpaceStore store = fileBackend ? new FileSpaceStore(_dir) : new SqliteSpaceStore(_dir);
+        var service = new SpaceService(store, new SyncServerOptions
+        {
+            StorageRoot = _dir,
+            DefaultQuotaBytes = 1000,
+            DefaultMaxVersions = 10,
+        });
+        var created = service.CreateSpace("orphan");
+        Assert.True(created.Success);
+        var spaceId = created.Value!.SpaceId;
+
+
+
+        var orphanBody = Enumerable.Repeat((byte)9, 600).ToArray();
+        var orphanId = Convert.ToHexString(SHA256.HashData(orphanBody)).ToLowerInvariant();
+        store.WriteChunk(spaceId, orphanId, orphanBody);
+        Assert.Equal(600, store.ChunkSizes(spaceId).Values.Sum());
+
+
+
+        var newBody = Enumerable.Repeat((byte)5, 600).ToArray();
+        var newId = Convert.ToHexString(SHA256.HashData(newBody)).ToLowerInvariant();
+        var put = service.PutChunk(store.GetSpace(spaceId)!, newId, newBody);
+
+        Assert.True(put.Success, put.Message);
+        Assert.Null(store.ReadChunk(spaceId, orphanId));
+        Assert.NotNull(store.ReadChunk(spaceId, newId));
+        Assert.Equal(600, store.ChunkSizes(spaceId).Values.Sum());
+    }
+
+    [Fact]
+    public void CrashRecovery_InfersV5GenerationFromManifestRows_AndRefusesLegacyV4()
+    {
+
+
+
+
+        var (service, store, spaceKey, spaceId, deviceId) = NewPairedServer();
+        var device = store.GetDevice(spaceId, deviceId)!;
+
+
+        var chunk = PushChunk(service, store, spaceId, Encoding.UTF8.GetBytes("v5 body"));
+        Assert.True(service.PutData(store.GetSpace(spaceId)!, device,
+            SealedManifestEnvelope(spaceKey, spaceId, deviceId, 0, new Dictionary<string, string> { ["memoEntries"] = chunk }),
+            0, false, containerV5Capable: true, chunkIds: new List<string> { chunk }).Success);
+        Assert.Equal(5, store.GetSpace(spaceId)!.ContainerGeneration);
+
+
+
+        var broken = store.GetSpace(spaceId)!;
+        broken.ContainerGeneration = 4;
+        broken.CurrentVersion = 0;
+        store.SaveSpace(broken);
+
+
+        var v4Envelope = SealedV4Envelope(spaceKey, spaceId, deviceId, 1);
+        var legacy = service.PutData(store.GetSpace(spaceId)!, device, v4Envelope, 1, false, containerV5Capable: false);
+
+        Assert.Equal(SyncErrorCode.UpgradeRequired, legacy.Error);
+        Assert.Equal(5, store.GetSpace(spaceId)!.ContainerGeneration);
     }
 
 

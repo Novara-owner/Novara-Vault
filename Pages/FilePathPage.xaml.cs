@@ -21,11 +21,25 @@ public sealed partial class FilePathPage : Page
     private readonly Dictionary<Border, Windows.UI.Color> _cardBaseBorderColor = new();
     private Border? _pendingDeleteCard;
     private Border? _editingPathCard;
+    private Border? _configCard;
+    private bool _configArgsHadText;
+
+
+    private string _configOrigArgs = "";
+    private string _configOrigWorkingDir = "";
+    private bool _configOrigUseArgs;
+    private bool _configOrigAdmin;
+    private bool _configDirPickerOpen;
 
     private string _editPathOrigName = "";
     private string _editPathOrigPath = "";
     private string _editPathOrigNote = "";
     private readonly Dictionary<Border, (string name, string path, string note)> _pathCardData = new();
+    private readonly Dictionary<Border, FilePathEntry> _pathEntries = new();
+    private readonly Dictionary<Border, Button> _launchButtons = new();
+    private readonly Dictionary<Border, (Microsoft.UI.Xaml.Shapes.Path circle, Microsoft.UI.Xaml.Shapes.Path triangle)> _launchIconShapes = new();
+    private readonly Dictionary<Border, Border> _cardDividers = new();
+    private bool _suppressCardTap;
 
     private readonly Dictionary<Border, DateTime> _createdAt = new();
 
@@ -51,6 +65,7 @@ public sealed partial class FilePathPage : Page
     private readonly Dictionary<Border, Button> _copyButtons = new();
     private readonly Dictionary<Border, Button> _openFileButtons = new();
     private readonly HashSet<Border> _cardIsFile = new();
+    private readonly HashSet<Border> _cardIsFolder = new();
     private readonly Dictionary<Border, TextBlock> _propertyTexts = new();
     private readonly Dictionary<Border, Storyboard> _propertyBreaths = new();
 
@@ -60,6 +75,7 @@ public sealed partial class FilePathPage : Page
     private Point _grabOffset;
         private Image? _dragGhost;
         private Border? _dropIndicator;
+        private Border? _dropIndicatorBar;
         private int _dropIndex;
         private int _dragOriginIndex;
         private List<(FrameworkElement fe, double top, double half)>? _dropCache;
@@ -81,6 +97,12 @@ public sealed partial class FilePathPage : Page
         App.ApplyAutomationNames(this);
         Novara.Services.DialogDepth.AttachContainer((Grid)Content);
         PickPathIcon.Data = App.CreateGeometry(IconData.PickFolder);
+        ConfigBrowseIcon.Data = App.CreateGeometry(IconData.PickFolder);
+        ConfigClearIcon.Data = App.CreateGeometry(IconData.Delete);
+
+
+        ConfigWorkingDirBox.AddHandler(UIElement.PointerPressedEvent,
+            new PointerEventHandler(ConfigWorkingDir_PointerPressed), true);
         PickPathButton.Flyout = BuildPickPathMenu();
         PickPathButton.PointerEntered += (_, _) => PickPathIcon.Opacity = 1.0;
         PickPathButton.PointerExited += (_, _) => PickPathIcon.Opacity = 0.6;
@@ -89,6 +111,10 @@ public sealed partial class FilePathPage : Page
         PathPropertyService.FeatureToggled += OnPathPropertyFeatureToggled;
 
         DeleteConfirmOverlay.ContextRequested += (_, e) => e.Handled = true;
+        ConfigOverlay.ContextRequested += (_, e) => e.Handled = true;
+
+
+        NewPathOverlay.ContextRequested += (_, e) => e.Handled = true;
         ContentRoot.SizeChanged += (_, _) => ReclampVisibleDialogs();
         Loaded += (_, _) => {
 
@@ -111,11 +137,11 @@ public sealed partial class FilePathPage : Page
 
 
             _renderCts?.Cancel();
-            _autoCheckTimer?.Stop(); _autoCheckTimer = null; NewPathOverlay.Visibility = Visibility.Collapsed; DeleteConfirmOverlay.Visibility = Visibility.Collapsed; _pendingDeleteCard = null; _editingPathCard = null; _deleteConfirming = false;
+            _autoCheckTimer?.Stop(); _autoCheckTimer = null; NewPathOverlay.Visibility = Visibility.Collapsed; ConfigOverlay.Visibility = Visibility.Collapsed; DeleteConfirmOverlay.Visibility = Visibility.Collapsed; _pendingDeleteCard = null; _editingPathCard = null; _configCard = null; _deleteConfirming = false;
          foreach (var cts in _flashCtsMap.Values) { cts.Cancel(); cts.Dispose(); } _flashCtsMap.Clear();
 
             if (_dragCard != null && _cardBaseBorderColor.TryGetValue(_dragCard, out var baseColor)) { _dragCard.BorderBrush = new SolidColorBrush(baseColor); _dragCard.BorderThickness = new Thickness(1); _dragCard.Opacity = 1; _dragCard.RenderTransform = new TranslateTransform(); }
-            _dragging = false; _dragCard = null; if (_dragGhost != null) { DragLayer.Children.Remove(_dragGhost); _dragGhost = null; } if (_dropIndicator != null) { PathList.Children.Remove(_dropIndicator); _dropIndicator = null; } _dropCache = null; StopAutoScroll(); DialogDepth.VeilClear();
+            _dragging = false; _dragCard = null; _suppressCardTap = false; if (_dragGhost != null) { DragLayer.Children.Remove(_dragGhost); _dragGhost = null; } if (_dropIndicator != null) { PathList.Children.Remove(_dropIndicator); _dropIndicator = null; } _dropCache = null; StopAutoScroll(); DialogDepth.VeilClear();
             _dialogGens.Clear(); _dialogMap.Clear(); _dialogWidthFit.Clear(); _dialogScrollFit.Clear();
         };
     }
@@ -170,6 +196,7 @@ public sealed partial class FilePathPage : Page
                     var entry = entries[i];
                     var card = BuildPathCard(entry.Name, entry.Path, entry.Note, i);
                     if (wsActiveNow && !string.Equals(entry.WorkspaceId ?? "", wsNow, StringComparison.Ordinal)) card.Visibility = Visibility.Collapsed;
+                    _pathEntries[card] = entry;
                     _cardIds[card] = entry.Id;
                     _createdAt[card] = entry.CreatedAt;
                     if (entry.IsStarred) { _starredCards.Add(card); if (_starIcons.TryGetValue(card, out var si)) si.Visibility = Visibility.Visible; }
@@ -229,6 +256,10 @@ public sealed partial class FilePathPage : Page
         _cardIds.Clear();
         _createdAt.Clear();
         _pathCardData.Clear();
+        _pathEntries.Clear();
+        _launchButtons.Clear();
+        _launchIconShapes.Clear();
+        _cardDividers.Clear();
         _cardBaseBorderColor.Clear();
         _starIcons.Clear();
         _pinIcons.Clear();
@@ -241,6 +272,7 @@ public sealed partial class FilePathPage : Page
         _propertyTexts.Clear();
         _openFileButtons.Clear();
         _cardIsFile.Clear();
+        _cardIsFolder.Clear();
         _pinnedCard = null;
     }
 
@@ -367,6 +399,9 @@ public sealed partial class FilePathPage : Page
 
     public void OpenNewPathDialogWith(string path)
     {
+
+
+        if (IsAnyDialogOpen()) return;
         ShowNewPathDialog();
         NewPathInputBox.Text = path;
     }
@@ -375,6 +410,8 @@ public sealed partial class FilePathPage : Page
 
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _pathDropWatchdog;
+    private readonly HashSet<string> _dragHintsShown = new();
+    private bool _dragRejectEvaluated;
 
     private void ShowPathDropVeil()
     {
@@ -402,22 +439,58 @@ public sealed partial class FilePathPage : Page
 
     private bool IsAnyDialogOpen()
         => NewPathOverlay.Visibility == Visibility.Visible
+           || ConfigOverlay.Visibility == Visibility.Visible
            || DeleteConfirmOverlay.Visibility == Visibility.Visible;
 
     private void ContentRoot_DragOver(object sender, DragEventArgs e)
     {
-        var accept = e.DataView.Contains(StandardDataFormats.StorageItems)
-                     && !IsAnyDialogOpen();
+        var hasItems = e.DataView.Contains(StandardDataFormats.StorageItems);
+        var dialogOpen = IsAnyDialogOpen();
+        var accept = hasItems && !dialogOpen;
         e.AcceptedOperation = accept ? DataPackageOperation.Copy : DataPackageOperation.None;
         e.Handled = true;
-        if (accept) ShowPathDropVeil(); else HidePathDropVeil();
+        if (accept) { ShowPathDropVeil(); return; }
+        HidePathDropVeil();
+
+
+
+
+
+
+        if (dialogOpen) return;
+        if (_dragRejectEvaluated) return;
+        _dragRejectEvaluated = true;
+
+        var hasAnyFormats = false;
+        var formats = "";
+        var integrity = ProcessIntegrity.Level;
+        try
+        {
+            var list = e.DataView.AvailableFormats;
+            hasAnyFormats = list is { Count: > 0 };
+            formats = list == null ? "" : string.Join(",", list);
+        }
+        catch {  }
+        var reason = FilePathDragDiagnostics.Classify(dialogOpen, hasItems, hasAnyFormats, integrity);
+        if (reason is null or FilePathDragDiagnostics.DialogOpen) return;
+        if (!_dragHintsShown.Add(reason)) return;
+        CrashLogger.LogNote("PathDrag",
+            $"{reason}; integrity={integrity}; session={System.Diagnostics.Process.GetCurrentProcess().SessionId}; formats={formats}");
+        App.ShowToast(App.GetString(reason == FilePathDragDiagnostics.Elevated
+            ? "Path_Drag_ElevatedHint"
+            : "Path_Drag_ShellHint"));
     }
 
-    private void ContentRoot_DragLeave(object sender, DragEventArgs e) => HidePathDropVeil();
+    private void ContentRoot_DragLeave(object sender, DragEventArgs e)
+    {
+        HidePathDropVeil();
+        _dragRejectEvaluated = false;
+    }
 
     private async void ContentRoot_Drop(object sender, DragEventArgs e)
     {
         HidePathDropVeil();
+        _dragRejectEvaluated = false;
         e.Handled = true;
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
         if (IsAnyDialogOpen()) return;
@@ -442,6 +515,191 @@ public sealed partial class FilePathPage : Page
         {
             deferral.Complete();
         }
+    }
+
+    private void ShowConfigDialog(Border card)
+    {
+        if (!_pathEntries.TryGetValue(card, out var entry)) return;
+        _configCard = card;
+
+        var lines = new List<string>();
+        var type = _cardIsFile.Contains(card)
+            ? App.GetString("Path_Config_TypeFile")
+            : (_cardIsFolder.Contains(card)
+                ? App.GetString("Path_Config_TypeFolder")
+                : App.GetString("Path_Config_TypeUnknown"));
+        lines.Add($"{App.GetString("Path_Config_Type")}: {type}");
+        lines.Add($"{App.GetString("Path_Config_FullPath")}: {entry.Path}");
+
+        if (PathPropertyService.TryGet(entry.Path, out var result, out var scanning, out _, out _, out _))
+        {
+            if (scanning)
+            {
+                lines.Add($"{App.GetString("Path_Prop_Size")}: {App.GetString("Path_Prop_Scanning")}");
+            }
+            else if (result is { State: PathPropertyState.Ready } r)
+            {
+                lines.Add($"{App.GetString("Path_Prop_Size")}: {PathPropertyFormatter.FormatSize(r.Bytes ?? 0)} · " +
+                          $"{App.GetString("Path_Prop_Files")} {PathPropertyFormatter.FormatCount(r.Files ?? 0)} · " +
+                          $"{App.GetString("Path_Prop_Folders")} {PathPropertyFormatter.FormatCount(r.Folders ?? 0)}");
+                if (r.CreatedAtUtc is { } created)
+                    lines.Add($"{App.GetString("Path_Prop_Created")}: {created.ToLocalTime():g}");
+                if (r.ModifiedAtUtc is { } modified)
+                    lines.Add($"{App.GetString("Path_Prop_Modified")}: {modified.ToLocalTime():g}");
+            }
+            else
+            {
+                lines.Add($"{App.GetString("Path_Prop_Size")}: - · {App.GetString("Path_Prop_Files")} - · {App.GetString("Path_Prop_Folders")} -");
+            }
+        }
+        else
+        {
+
+
+            lines.Add($"{App.GetString("Path_Prop_Size")}: " + (PathPropertyService.IsFeatureEnabled()
+                ? App.GetString("Path_Prop_Scanning")
+                : "-"));
+        }
+
+        var probe = _invalidOpenCards.Contains(card)
+            ? App.GetString("Path_Prop_Invalid")
+            : (PathPropertyService.TryGet(entry.Path, out var probeResult, out var probeScanning, out _, out _, out _) && !probeScanning
+                && probeResult is { State: PathPropertyState.Ready }
+                ? App.GetString("Path_Config_ProbeValid")
+                : PathPropertyService.IsFeatureEnabled()
+                    ? App.GetString("Path_Prop_Scanning")
+                    : "-");
+        lines.Add($"{App.GetString("Path_Config_Probe")}: {probe}");
+        ConfigPropertiesText.Text = string.Join("\n", lines);
+
+        ConfigArgsBox.Text = entry.LaunchArguments;
+        ConfigArgsCheck.IsChecked = !string.IsNullOrWhiteSpace(entry.LaunchArguments) && entry.AlwaysUseArguments;
+        _configArgsHadText = !string.IsNullOrWhiteSpace(entry.LaunchArguments);
+        ConfigWorkingDirBox.Text = entry.WorkingDirectory;
+        ConfigAdminCheck.IsChecked = entry.AlwaysAdmin;
+
+        _configOrigArgs = entry.LaunchArguments ?? "";
+        _configOrigWorkingDir = (entry.WorkingDirectory ?? "").Trim();
+        _configOrigUseArgs = !string.IsNullOrWhiteSpace(_configOrigArgs) && entry.AlwaysUseArguments;
+        _configOrigAdmin = entry.AlwaysAdmin;
+        UpdateConfigDirtyState();
+
+
+
+        var isFolder = _cardIsFolder.Contains(card);
+        ConfigLaunchSection.Visibility = !isFolder && FilePathRunnable.IsRunnable(entry.Path, isFolder)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        UpdateConfigArgsState();
+
+        DialogUi.ShowOverlay(ContentRoot, _dialogGens, _dialogMap, ConfigOverlay, ConfigDialog, ConfigDialogTransform, _dialogWidthFit);
+        DialogDepth.VeilShow();
+    }
+
+    private void HideConfigDialog()
+    {
+        _configCard = null;
+        DialogDepth.VeilHide();
+        DialogUi.HideOverlay(ContentRoot, _dialogGens, _dialogMap, ConfigOverlay, ConfigDialog, ConfigDialogTransform, () => { });
+    }
+
+    private void ConfigClose_Click(object sender, RoutedEventArgs e) => HideConfigDialog();
+    private void ConfigCancel_Click(object sender, RoutedEventArgs e) => HideConfigDialog();
+    private void ConfigScrim_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, ConfigScrim)) HideConfigDialog();
+    }
+
+    private void ConfigField_Changed(object sender, RoutedEventArgs e)
+    {
+        UpdateConfigArgsState();
+        UpdateConfigDirtyState();
+    }
+
+
+    private void UpdateConfigDirtyState()
+    {
+        if (_configCard == null) return;
+        var args = ConfigArgsBox.Text ?? "";
+        var workDir = (ConfigWorkingDirBox.Text ?? "").Trim();
+        var useArgs = !string.IsNullOrWhiteSpace(args) && ConfigArgsCheck.IsChecked == true;
+        var admin = ConfigAdminCheck.IsChecked == true;
+        ConfigSaveButton.IsEnabled = args != _configOrigArgs
+            || workDir != _configOrigWorkingDir
+            || useArgs != _configOrigUseArgs
+            || admin != _configOrigAdmin;
+    }
+
+
+
+    private void UpdateConfigArgsState()
+    {
+        var hasArguments = !string.IsNullOrWhiteSpace(ConfigArgsBox.Text);
+        ConfigArgsCheck.IsEnabled = hasArguments;
+        ConfigArgsCheck.Opacity = hasArguments ? 1.0 : 0.45;
+        ConfigArgsCheck.Foreground = hasArguments
+            ? App.GetBrush("AppTextPrimaryBrush")
+            : App.GetBrush("AppTextTertiaryBrush");
+        if (!hasArguments) ConfigArgsCheck.IsChecked = false;
+        else if (!_configArgsHadText) ConfigArgsCheck.IsChecked = true;
+        _configArgsHadText = hasArguments;
+    }
+
+    private void ConfigWorkingDir_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+
+        if (!e.GetCurrentPoint(ConfigWorkingDirBox).Properties.IsLeftButtonPressed) return;
+        PickConfigWorkingDirectory();
+    }
+
+    private void ConfigBrowse_Click(object sender, RoutedEventArgs e) => PickConfigWorkingDirectory();
+
+    private void PickConfigWorkingDirectory()
+    {
+        if (_configCard == null || _configDirPickerOpen) return;
+        _configDirPickerOpen = true;
+        try
+        {
+            var path = FilePicker.PickFolder(startAtDesktop: true);
+            if (path != null)
+            {
+                ConfigWorkingDirBox.Text = path;
+                UpdateConfigDirtyState();
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogNote("FilePathConfigPicker", ex.Message);
+            App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+        }
+        finally
+        {
+            _configDirPickerOpen = false;
+        }
+    }
+
+    private void ConfigClear_Click(object sender, RoutedEventArgs e)
+    {
+        ConfigWorkingDirBox.Text = "";
+        UpdateConfigDirtyState();
+    }
+
+    private void ConfigSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (_configCard == null || !_pathEntries.TryGetValue(_configCard, out var entry)) return;
+        var hasArguments = !string.IsNullOrWhiteSpace(ConfigArgsBox.Text);
+        entry.LaunchArguments = ConfigArgsBox.Text;
+        entry.AlwaysUseArguments = hasArguments && ConfigArgsCheck.IsChecked == true;
+        entry.WorkingDirectory = ConfigWorkingDirBox.Text.Trim();
+        entry.AlwaysAdmin = ConfigAdminCheck.IsChecked == true;
+        App.Store?.SaveAsync();
+
+
+        if (FilePathLauncher.IsShortcut(entry.Path) && !string.IsNullOrWhiteSpace(entry.WorkingDirectory))
+            App.ShowToast(App.GetString("Path_Config_ShortcutNoWorkingDir"));
+        else
+            App.ShowToast(App.GetString("Common_Toast_Modified"));
+        HideConfigDialog();
     }
 
     private void ShowNewPathDialog(bool isEdit = false)
@@ -695,12 +953,17 @@ public sealed partial class FilePathPage : Page
                     editEntry.Name = name;
                     editEntry.Path = path;
                     editEntry.Note = note;
+                    _pathEntries[card] = editEntry;
                 }
             }
             _cardIds.Remove(old);
             _pinIcons.Remove(old);
             _starIcons.Remove(old);
             _pathCardData.Remove(old);
+            _pathEntries.Remove(old);
+            _launchButtons.Remove(old);
+            _launchIconShapes.Remove(old);
+            _cardDividers.Remove(old);
             _pathStatusGens.Remove(old);
             _cardBaseBorderColor.Remove(old);
             _openButtons.Remove(old);
@@ -711,6 +974,7 @@ public sealed partial class FilePathPage : Page
             _propertyTexts.Remove(old);
             _openFileButtons.Remove(old);
             _cardIsFile.Remove(old);
+            _cardIsFolder.Remove(old);
             _editingPathCard = null;
         }
         else
@@ -719,6 +983,7 @@ public sealed partial class FilePathPage : Page
 
             var entry = new FilePathEntry { Name = name, Path = path, Note = note, CreatedAt = DateTime.Now, WorkspaceId = App.CurrentWorkspaceId };
             App.Store?.Database.PathBackupItems.Add(entry);
+            _pathEntries[card] = entry;
             _cardIds[card] = entry.Id;
             PathList.Children.Insert(0, card);
             App.PlayCardEntrance(card);
@@ -749,7 +1014,7 @@ public sealed partial class FilePathPage : Page
             Background = App.GetBrush("AppSurfaceOverlayBrush"),
             BorderBrush = new SolidColorBrush(App.GetBrush("AppBorderBrush").Color),
             BorderThickness = new Thickness(1),
-            Padding = new Thickness(20, 12, 20, 12),
+            Padding = new Thickness(20, 8, 20, 8),
             HorizontalAlignment = HorizontalAlignment.Stretch,
 
 
@@ -765,9 +1030,6 @@ public sealed partial class FilePathPage : Page
         var leftGrid = new Grid();
         leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        leftGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
         var titleRow = new Grid();
         titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -786,6 +1048,7 @@ public sealed partial class FilePathPage : Page
         };
         Grid.SetColumn(titleText, 0);
         titleRow.Children.Add(titleText);
+
 
         var iconStack = new StackPanel
         {
@@ -821,6 +1084,8 @@ public sealed partial class FilePathPage : Page
                 Foreground = new SolidColorBrush(PaperTheme.BrandColor)
             }
         };
+        pinIcon.Tapped += (_, e) => e.Handled = true;
+        starIcon.Tapped += (_, e) => e.Handled = true;
         iconStack.Children.Add(starIcon);
         iconStack.Children.Add(pinIcon);
         _pinIcons[card] = pinIcon;
@@ -844,51 +1109,21 @@ public sealed partial class FilePathPage : Page
         Grid.SetRow(pathText, 1);
         leftGrid.Children.Add(pathText);
 
-        var noteText = new TextBlock
-        {
-            Text = note,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            FontSize = 12,
-            FontWeight = Microsoft.UI.Text.FontWeights.Light,
-            CharacterSpacing = App.GetCharacterSpacing(note, 60),
-            Foreground = App.GetBrush("AppTextTertiaryBrush"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-
-            Margin = new Thickness(0, 4, 0, 0)
-        };
-
-        noteText.Visibility = string.IsNullOrEmpty(note) ? Visibility.Collapsed : Visibility.Visible;
-        Grid.SetRow(noteText, 2);
-        leftGrid.Children.Add(noteText);
-
-        var propText = new TextBlock
-        {
-            FontSize = 11,
-            FontWeight = Microsoft.UI.Text.FontWeights.Light,
-            CharacterSpacing = App.GetCharacterSpacing(note, 60),
-            Foreground = App.GetBrush("AppTextTertiaryBrush"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(0, 4, 0, 0)
-        };
-        Grid.SetRow(propText, 3);
-        leftGrid.Children.Add(propText);
-        _propertyTexts[card] = propText;
-
-        propText.Visibility = PathPropertyService.IsFeatureEnabled() ? Visibility.Visible : Visibility.Collapsed;
-
         Grid.SetColumn(leftGrid, 0);
         mainGrid.Children.Add(leftGrid);
+
 
         var separator = new Border
         {
             Width = 2,
             VerticalAlignment = VerticalAlignment.Stretch,
             Margin = new Thickness(12, 16, 12, 16),
-            Background = App.GetBrush("AppBorderBrush"),
+            Background = App.GetBrush(FilePathRunnable.IsRunnable(path, false) ? "AppBadgeGoldBrush" : "AppBorderBrush"),
             CornerRadius = new CornerRadius(1)
         };
         Grid.SetColumn(separator, 1);
         mainGrid.Children.Add(separator);
+        _cardDividers[card] = separator;
 
         var rightPanel = new StackPanel
         {
@@ -898,171 +1133,59 @@ public sealed partial class FilePathPage : Page
             Spacing = 10
         };
 
-
-
-        var openFileBtn = new Button
+        var launchBtn = new Button
         {
             Width = 44, Height = 44,
-            Style = (Style)Application.Current.Resources["NovaraCardActionButtonStyle"],
-            CornerRadius = new CornerRadius(12),
-
-
+            Style = (Style)Application.Current.Resources["NovaraLaunchButtonStyle"],
             IsTabStop = true,
-            Visibility = Visibility.Collapsed
+            Content = BuildLaunchIcon(out var launchCircle, out var launchTriangle)
         };
-        openFileBtn.Content = new Viewbox
-        {
-            Width = 20, Height = 20,
-            Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
-            Child = new PathIcon
-            {
-                Data = (Geometry)cv(typeof(Geometry), IconData.OpenFile),
-                Foreground = App.GetBrush("IconForegroundBrush")
-            }
-        };
-        openFileBtn.Click += async (_, _) =>
-        {
+        launchBtn.Tapped += (_, e) => e.Handled = true;
+        launchBtn.Click += (_, _) => LaunchCard(card, FilePathLaunchAction.Launch);
 
-            if (_invalidOpenCards.Contains(card))
-            {
-                App.ShowToast(App.GetString("Path_Invalid_OpenToast"), ToastTone.Error);
-                return;
-            }
-
-            bool stillExists = await System.Threading.Tasks.Task.Run(() => { try { return File.Exists(path); } catch { return false; } });
-            if (!stillExists) { App.ShowToast(App.GetString("Path_Invalid_OpenToast"), ToastTone.Error); return; }
-            try
-            {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = path, UseShellExecute = true });
-            }
-            catch (System.ComponentModel.Win32Exception)
-            {
-
-                App.ShowToast(App.GetString("OpenFile_Fail"), ToastTone.Error);
-            }
-        };
-
-        ToolTipService.SetToolTip(openFileBtn, new ToolTip { Content = App.GetString("Path_OpenFile_Button"), Style = (Style)Application.Current.Resources["BrandToolTipStyle"] });
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(openFileBtn, App.GetString("Path_OpenFile_Button"));
-        rightPanel.Children.Add(openFileBtn);
-        _openFileButtons[card] = openFileBtn;
-        HookCardActionButtonHover(openFileBtn, card);
-
-        var openBtn = new Button
-        {
-            Width = 44, Height = 44,
-            Style = (Style)Application.Current.Resources["NovaraCardActionButtonStyle"],
-            CornerRadius = new CornerRadius(12),
-            IsTabStop = true
-        };
-        openBtn.Content = new Viewbox
-        {
-            Width = 20, Height = 20,
-            Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
-            Child = new PathIcon
-            {
-                Data = (Geometry)cv(typeof(Geometry), IconData.OpenFolder),
-                Foreground = App.GetBrush("IconForegroundBrush")
-            }
-        };
-        openBtn.Click += async (_, _) =>
-        {
-
-            if (_invalidOpenCards.Contains(card))
-            {
-                App.ShowToast(App.GetString("Path_Invalid_OpenToast"), ToastTone.Error);
-                return;
-            }
-
-
-
-
-            bool isDir;
-            try
-            {
-                isDir = await System.Threading.Tasks.Task.Run(() =>
-                {
-                    try { return Directory.Exists(path); }
-                    catch { return false; }
-                });
-            }
-            catch { isDir = false; }
-
-            if (isDir)
-            {
-                try
-                {
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = path, UseShellExecute = true });
-                }
-                catch (System.ComponentModel.Win32Exception)
-                {
-
-
-                    App.ShowToast(App.GetString("OpenFile_Fail"), ToastTone.Error);
-                }
-            }
-            else
-            {
-                try
-                {
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = "explorer.exe", Arguments = $"/select,\"{path}\"", UseShellExecute = true });
-                }
-                catch (System.ComponentModel.Win32Exception ex)
-                {
-                    App.ShowToast(App.GetString("OpenFile_Fail"), ToastTone.Error);
-                    System.Diagnostics.Debug.WriteLine($"explorer /select failed: {ex.Message}");
-                }
-            }
-        };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(openBtn, App.GetString("Path_OpenLocation_Button"));
-        rightPanel.Children.Add(openBtn);
-
-        var copyBtn = new Button
-        {
-            Width = 44, Height = 44,
-            Style = (Style)Application.Current.Resources["NovaraCardActionButtonStyle"],
-            CornerRadius = new CornerRadius(12),
-            IsTabStop = true
-        };
-        copyBtn.Content = new Viewbox
-        {
-            Width = 20, Height = 20,
-            Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
-            Child = new PathIcon
-            {
-                Data = (Geometry)cv(typeof(Geometry), IconData.CopyPath),
-                Foreground = App.GetBrush("IconForegroundBrush")
-            }
-        };
-        copyBtn.Click += (_, _) =>
-        {
-            var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
-            pkg.SetText(path);
-
-
-            try { Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg); App.ShowToast(App.GetString("Common_Toast_Copied")); }
-            catch { App.ShowToast(App.GetString("Common_Toast_CopyFail"), ToastTone.Error); }
-        };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(copyBtn, App.GetString("Common_Copy"));
-        rightPanel.Children.Add(copyBtn);
-
-
-        _openButtons[card] = openBtn;
-        _copyButtons[card] = copyBtn;
-        HookCardActionButtonHover(openBtn, card);
-        HookCardActionButtonHover(copyBtn, card);
+        launchBtn.PointerEntered += (_, _) => { if (!_invalidOpenCards.Contains(card)) AnimateLaunchCircle(launchCircle, 1.3); };
+        launchBtn.PointerExited += (_, _) => { if (!_invalidOpenCards.Contains(card)) AnimateLaunchCircle(launchCircle, 1.0); };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(launchBtn, App.GetString("Path_Launch_Button"));
+        rightPanel.Children.Add(launchBtn);
+        _launchButtons[card] = launchBtn;
+        _launchIconShapes[card] = (launchCircle, launchTriangle);
 
         Grid.SetColumn(rightPanel, 2);
         mainGrid.Children.Add(rightPanel);
 
+
+
+
+
         card.Child = mainGrid;
+        card.IsTabStop = true;
+
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
+            card, string.IsNullOrWhiteSpace(name) ? path : name);
+        card.Tapped += (_, _) =>
+        {
+            if (_dragging || _suppressCardTap) return;
+            ShowConfigDialog(card);
+        };
+        card.KeyDown += (_, e) =>
+        {
+            if (e.Key == Windows.System.VirtualKey.Enter)
+            {
+                ShowConfigDialog(card);
+                e.Handled = true;
+            }
+            else if (e.Key == Windows.System.VirtualKey.Application)
+            {
+                ShowCardMenu(card);
+                e.Handled = true;
+            }
+        };
         AttachCardHoverEffect(card);
         AttachCardDrag(card);
         AttachCardContextMenu(card, pinIcon, starIcon);
 
         _pathCardData[card] = (name, path, note);
         _createdAt[card] = DateTime.Now;
-        RenderPathProperty(card);
         return card;
     }
 
@@ -1139,6 +1262,10 @@ public sealed partial class FilePathPage : Page
             _pinIcons.Remove(_pendingDeleteCard);
             _starIcons.Remove(_pendingDeleteCard);
             _pathCardData.Remove(_pendingDeleteCard);
+            _pathEntries.Remove(_pendingDeleteCard);
+            _launchButtons.Remove(_pendingDeleteCard);
+            _launchIconShapes.Remove(_pendingDeleteCard);
+            _cardDividers.Remove(_pendingDeleteCard);
             _pathStatusGens.Remove(_pendingDeleteCard);
             _cardBaseBorderColor.Remove(_pendingDeleteCard);
             _openButtons.Remove(_pendingDeleteCard);
@@ -1149,6 +1276,7 @@ public sealed partial class FilePathPage : Page
             _propertyTexts.Remove(_pendingDeleteCard);
             _openFileButtons.Remove(_pendingDeleteCard);
             _cardIsFile.Remove(_pendingDeleteCard);
+            _cardIsFolder.Remove(_pendingDeleteCard);
 
             if (_cardIds.Remove(_pendingDeleteCard, out var delId))
             {
@@ -1202,14 +1330,14 @@ public sealed partial class FilePathPage : Page
                 currentBase.G,
                 currentBase.B);
             if (card.BorderBrush is SolidColorBrush sb) sb.Color = hoverBorderColor;
-            if (App.IsAnimationsEnabled && card.RenderTransform is TranslateTransform t) { var la = new DoubleAnimation { To = -3, Duration = TimeSpan.FromMilliseconds(200), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; var st = new Storyboard(); Storyboard.SetTarget(la, t); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); }
+            if (App.IsAnimationsEnabled && App.IsHoverLiftEnabled && card.RenderTransform is TranslateTransform t) { var la = new DoubleAnimation { To = -3, Duration = TimeSpan.FromMilliseconds(200), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; var st = new Storyboard(); Storyboard.SetTarget(la, t); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); }
         };
         card.PointerExited += (_, _) =>
         {
             if (_dragging) return;
             var currentBase = _cardBaseBorderColor.TryGetValue(card, out var c) ? c : baseBorderColor;
             if (card.BorderBrush is SolidColorBrush sb) sb.Color = currentBase;
-            if (App.IsAnimationsEnabled && card.RenderTransform is TranslateTransform t) { var la = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(300), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; var st = new Storyboard(); Storyboard.SetTarget(la, t); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); }
+            if (App.IsAnimationsEnabled && App.IsHoverLiftEnabled && card.RenderTransform is TranslateTransform t) { var la = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(300), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; var st = new Storyboard(); Storyboard.SetTarget(la, t); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); }
         };
     }
 
@@ -1296,7 +1424,9 @@ public sealed partial class FilePathPage : Page
         _dropCache = null; _dropCacheDirty = true;
 
         App.StopCardEntrance(card);
-        card.BorderBrush = new SolidColorBrush(PaperTheme.BrandColor);
+
+        card.BorderBrush = new SolidColorBrush(
+            _cardBaseBorderColor.TryGetValue(card, out var dragBase) ? dragBase : PaperTheme.BrandColor);
         card.BorderThickness = new Thickness(2);
         card.Opacity = 0.35;
         card.RenderTransform = new TranslateTransform();
@@ -1383,6 +1513,14 @@ public sealed partial class FilePathPage : Page
 
         if (_dropIndicator != null) PathList.Children.Remove(_dropIndicator);
         else _dropIndicator = CreateDropIndicator();
+        if (_dropIndicatorBar != null)
+        {
+
+            var invalidDrag = _dragCard != null && _invalidOpenCards.Contains(_dragCard);
+            _dropIndicatorBar.Background = new SolidColorBrush(invalidDrag
+                ? ((SolidColorBrush)App.GetBrush("AppDangerTextBrush")).Color
+                : PaperTheme.BrandColor);
+        }
         PathList.Children.Insert(PhysicalIndexForVisibleSlotIn(index, PathList), _dropIndicator);
         _dropIndex = index;
         _dropCacheDirty = true;
@@ -1391,13 +1529,14 @@ public sealed partial class FilePathPage : Page
     private Border CreateDropIndicator()
     {
         var b = new Border { Height = 16, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)) };
-        b.Child = new Border
+        _dropIndicatorBar = new Border
         {
             Height = 2,
             CornerRadius = new CornerRadius(1),
             Background = new SolidColorBrush(PaperTheme.BrandColor),
             VerticalAlignment = VerticalAlignment.Center,
         };
+        b.Child = _dropIndicatorBar;
         return b;
     }
 
@@ -1449,6 +1588,8 @@ public sealed partial class FilePathPage : Page
         var card = _dragCard;
         _dragCard = null;
         _dragging = false;
+        _suppressCardTap = true;
+        DispatcherQueue.TryEnqueue(() => _suppressCardTap = false);
 
         int dropIndex = _dropIndex;
 
@@ -1510,6 +1651,183 @@ public sealed partial class FilePathPage : Page
         return children.Count;
     }
 
+    private async void LaunchCard(Border card, FilePathLaunchAction action)
+    {
+        if (_invalidOpenCards.Contains(card))
+        {
+            App.ShowToast(App.GetString("Path_Invalid_OpenToast"), ToastTone.Error);
+            return;
+        }
+        if (!_pathEntries.TryGetValue(card, out var entry)) return;
+
+
+
+
+        bool? knownIsFolder = _cardIsFolder.Contains(card) ? true
+            : _cardIsFile.Contains(card) ? false
+            : (bool?)null;
+        var launchPath = GetLivePathForCard(card) ?? entry.Path;
+
+
+
+        var (result, fellBack) = await System.Threading.Tasks.Task.Run(() =>
+        {
+            bool isFolder = knownIsFolder ?? Directory.Exists(launchPath);
+            var plan = FilePathLaunchPlan.Build(entry, action, isFolder);
+            return (Result: FilePathLauncher.Run(entry, plan, isFolder), FellBack: plan.WorkingDirectoryFellBack);
+        });
+
+
+
+
+        var showWorkingDirFallback = fellBack && !FilePathLauncher.IsShortcut(entry.Path);
+        switch (result.Outcome)
+        {
+            case FilePathLaunchOutcome.Started:
+                if (showWorkingDirFallback)
+                    App.ShowToast(App.GetString("Path_Config_WorkingDirFallback"));
+                break;
+            case FilePathLaunchOutcome.FileMissing:
+                App.ShowToast(App.GetString("Path_Launch_FileMissing"), ToastTone.Error);
+                break;
+            case FilePathLaunchOutcome.NoAssociation:
+                App.ShowToast(App.GetString("Path_Launch_NoAssociation"), ToastTone.Error);
+                break;
+            case FilePathLaunchOutcome.ElevationCancelled:
+                App.ShowToast(App.GetString("Path_Launch_ElevationCancelled"), ToastTone.Error);
+                break;
+            case FilePathLaunchOutcome.NotLaunchable:
+                App.ShowToast(App.GetString("Path_Launch_NotLaunchable"), ToastTone.Error);
+                break;
+            default:
+                App.ShowToast(App.GetString("Path_Launch_Failed"), ToastTone.Error);
+                break;
+        }
+    }
+
+    private async void OpenPathLocation(Border card, string path)
+    {
+        if (_invalidOpenCards.Contains(card))
+        {
+            App.ShowToast(App.GetString("Path_Invalid_OpenToast"), ToastTone.Error);
+            return;
+        }
+
+        bool isDir;
+        try
+        {
+            isDir = await System.Threading.Tasks.Task.Run(() =>
+            {
+                try { return Directory.Exists(path); }
+                catch { return false; }
+            });
+        }
+        catch { isDir = false; }
+
+        try
+        {
+            var info = isDir
+                ? new System.Diagnostics.ProcessStartInfo { FileName = path, UseShellExecute = true }
+                : new System.Diagnostics.ProcessStartInfo { FileName = "explorer.exe", Arguments = $"/select,\"{path}\"", UseShellExecute = true };
+            System.Diagnostics.Process.Start(info);
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            App.ShowToast(App.GetString("OpenFile_Fail"), ToastTone.Error);
+            System.Diagnostics.Debug.WriteLine($"open path location failed: {ex.Message}");
+        }
+    }
+
+    private void CopyPath(string path)
+    {
+        var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        pkg.SetText(path);
+        try
+        {
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+            App.ShowToast(App.GetString("Common_Toast_Copied"));
+        }
+        catch
+        {
+            App.ShowToast(App.GetString("Common_Toast_CopyFail"), ToastTone.Error);
+        }
+    }
+
+    private void ShowCardMenu(Border card)
+    {
+        if (!_pinIcons.TryGetValue(card, out var pin) || !_starIcons.TryGetValue(card, out var star)) return;
+        var menu = BuildPathCardContextMenu(card, pin, star);
+        menu.ShowAt(card, new Windows.Foundation.Point(0, 0));
+    }
+
+    private static Viewbox BuildLaunchIcon(
+        out Microsoft.UI.Xaml.Shapes.Path circle,
+        out Microsoft.UI.Xaml.Shapes.Path triangle)
+    {
+        var cv = Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue;
+        var brush = new SolidColorBrush(PaperTheme.BrandColor);
+        circle = new Microsoft.UI.Xaml.Shapes.Path
+        {
+            Data = (Geometry)cv(typeof(Geometry), IconData.LaunchCircle),
+            Fill = brush,
+
+
+            RenderTransform = new ScaleTransform { CenterX = 512, CenterY = 512 }
+        };
+        triangle = new Microsoft.UI.Xaml.Shapes.Path
+        {
+            Data = (Geometry)cv(typeof(Geometry), IconData.LaunchTriangle),
+            Fill = brush,
+
+            RenderTransform = new ScaleTransform { ScaleX = 2.0 / 3.0, ScaleY = 2.0 / 3.0, CenterX = 512, CenterY = 512 }
+        };
+
+
+        var hitDisc = new Microsoft.UI.Xaml.Shapes.Ellipse
+        {
+            Width = 1024,
+            Height = 1024,
+            Fill = new SolidColorBrush(Microsoft.UI.Colors.Transparent)
+        };
+        var canvas = new Canvas { Width = 1024, Height = 1024 };
+        canvas.Children.Add(hitDisc);
+        canvas.Children.Add(circle);
+        canvas.Children.Add(triangle);
+        return new Viewbox
+        {
+            Width = 28,
+            Height = 28,
+            Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
+            Child = canvas
+        };
+    }
+
+    private static void AnimateLaunchCircle(Microsoft.UI.Xaml.Shapes.Path circle, double to)
+    {
+        if (circle.RenderTransform is not ScaleTransform scale) return;
+        if (!App.IsAnimationsEnabled)
+        {
+            scale.ScaleX = to;
+            scale.ScaleY = to;
+            return;
+        }
+        var sb = new Storyboard();
+        foreach (var property in new[] { "ScaleX", "ScaleY" })
+        {
+            var animation = new DoubleAnimation
+            {
+                To = to,
+
+                Duration = new Duration(TimeSpan.FromMilliseconds(Services.Motion.LaunchHoverMs)),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            Storyboard.SetTarget(animation, scale);
+            Storyboard.SetTargetProperty(animation, property);
+            sb.Children.Add(animation);
+        }
+        sb.Begin();
+    }
+
     private void SetPathStatus(Border card, bool isValid)
     {
 
@@ -1526,12 +1844,13 @@ public sealed partial class FilePathPage : Page
 
 
         var targetStyle = (Style)Application.Current.Resources[isValid ? "NovaraCardActionButtonStyle" : "NovaraCardActionButtonDangerStyle"];
+
+        if (isValid) _invalidOpenCards.Remove(card);
+        else _invalidOpenCards.Add(card);
         if (_openButtons.TryGetValue(card, out var ob))
         {
             if (!ReferenceEquals(ob.Style, targetStyle)) ob.Style = targetStyle;
             ob.BorderBrush = new SolidColorBrush(btnColor);
-            if (isValid) _invalidOpenCards.Remove(card);
-            else _invalidOpenCards.Add(card);
         }
         if (_copyButtons.TryGetValue(card, out var cb))
         {
@@ -1543,15 +1862,41 @@ public sealed partial class FilePathPage : Page
             if (!ReferenceEquals(of.Style, targetStyle)) of.Style = targetStyle;
             of.BorderBrush = new SolidColorBrush(btnColor);
         }
+        if (_launchIconShapes.TryGetValue(card, out var icon))
+        {
+            var brush = new SolidColorBrush(color);
+            icon.circle.Fill = brush;
+            icon.triangle.Fill = brush;
+            if (!isValid) AnimateLaunchCircle(icon.circle, 1.0);
+        }
+        RefreshRunnableDivider(card);
+    }
+
+
+    private void RefreshRunnableDivider(Border card)
+    {
+        if (!_cardDividers.TryGetValue(card, out var divider)) return;
+
+
+        var data = new { path = GetLivePathForCard(card) };
+        var runnable = !string.IsNullOrWhiteSpace(data.path)
+            && FilePathRunnable.IsRunnable(data.path, _cardIsFolder.Contains(card));
+        divider.Background = App.GetBrush(runnable ? "AppBadgeGoldBrush" : "AppBorderBrush");
     }
 
 
     private void SetCardIsFile(Border card, bool isFile)
     {
-        if (isFile) _cardIsFile.Add(card);
-        else _cardIsFile.Remove(card);
+
+
+        if (!_invalidOpenCards.Contains(card))
+        {
+            if (isFile) { _cardIsFile.Add(card); _cardIsFolder.Remove(card); }
+            else { _cardIsFile.Remove(card); _cardIsFolder.Add(card); }
+        }
         if (_openFileButtons.TryGetValue(card, out var b))
             b.Visibility = (isFile && !_invalidOpenCards.Contains(card)) ? Visibility.Visible : Visibility.Collapsed;
+        RefreshRunnableDivider(card);
     }
 
 
@@ -1581,14 +1926,16 @@ public sealed partial class FilePathPage : Page
     {
         if (!_propertyTexts.TryGetValue(card, out var tb)) return;
         if (!PathPropertyService.IsFeatureEnabled()) return;
-        if (!_pathCardData.TryGetValue(card, out var data) || string.IsNullOrWhiteSpace(data.path))
+
+        var livePath = GetLivePathForCard(card);
+        if (string.IsNullOrWhiteSpace(livePath))
         {
             tb.Text = "";
             ToolTipService.SetToolTip(tb, null);
             SetPropertyBreath(card, false);
             return;
         }
-        bool has = PathPropertyService.TryGet(data.path, out var result, out var scanning, out var lb, out var lf, out var lfo);
+        bool has = PathPropertyService.TryGet(livePath, out var result, out var scanning, out var lb, out var lf, out var lfo);
         if (!has || (result == null && !scanning))
         {
 
@@ -1727,14 +2074,29 @@ public sealed partial class FilePathPage : Page
         var hidden = new HashSet<Guid>();
         foreach (var child in PathList.Children)
         {
-            if (child is Border b && _cardIds.TryGetValue(b, out var id)
-                && _pathCardData.TryGetValue(b, out var data) && !string.IsNullOrWhiteSpace(data.path))
+            if (child is Border b && _cardIds.TryGetValue(b, out var id))
             {
-                items.Add((id, data.path));
+
+                var livePath = GetLivePathForCard(b);
+                if (string.IsNullOrWhiteSpace(livePath)) continue;
+                items.Add((id, livePath));
                 if (b.Visibility != Visibility.Visible) hidden.Add(id);
             }
         }
         PathPropertyService.SetTargets(items, visibleFirst: true, hidden);
+    }
+
+
+
+    private string? GetLivePathForCard(Border card)
+    {
+        if (_cardIds.TryGetValue(card, out var id))
+        {
+            var live = App.Store?.Database.PathBackupItems.FirstOrDefault(x => x.Id == id);
+            if (live != null && !string.IsNullOrWhiteSpace(live.Path)) return live.Path;
+        }
+        if (_pathEntries.TryGetValue(card, out var entry) && !string.IsNullOrWhiteSpace(entry.Path)) return entry.Path;
+        return null;
     }
 
     private void AttachCardContextMenu(Border card, Viewbox pinIcon, Viewbox starIcon)
@@ -1742,11 +2104,9 @@ public sealed partial class FilePathPage : Page
         card.ContextRequested += (s, e) =>
         {
             e.Handled = true;
-            var menu = BuildPathCardContextMenu(card, pinIcon, starIcon);
-            if (e.TryGetPosition(card, out var pos))
-                menu.ShowAt(card, pos);
-            else
-                menu.ShowAt(card, new Windows.Foundation.Point(0, 0));
+            var pos = e.TryGetPosition(card, out var p) ? p : new Windows.Foundation.Point(0, 0);
+
+            App.ShowContextMenuDeferred(card, pos, () => BuildPathCardContextMenu(card, pinIcon, starIcon));
         };
     }
 
@@ -1755,6 +2115,76 @@ public sealed partial class FilePathPage : Page
         var cv = Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue;
         var menu = new MenuFlyout();
         menu.MenuFlyoutPresenterStyle = (Style)Application.Current.Resources["GlassMenuFlyoutPresenterStyle"];
+
+        _pathEntries.TryGetValue(card, out var pathEntry);
+
+        var runAdminItem = new MenuFlyoutItem
+        {
+            Style = (Style)Application.Current.Resources["GlassMenuFlyoutItemStyle"],
+            Text = App.GetString("Path_Menu_RunAsAdmin"),
+            Icon = new PathIcon
+            {
+                Data = App.CreateGeometry(IconData.AdminRun),
+                Foreground = App.GetBrush("IconForegroundBrush")
+            }
+        };
+        runAdminItem.Click += (_, _) => LaunchCard(card, FilePathLaunchAction.RunAsAdministrator);
+
+        var runArgsItem = new MenuFlyoutItem
+        {
+            Style = (Style)Application.Current.Resources["GlassMenuFlyoutItemStyle"],
+            Text = App.GetString("Path_Menu_RunWithArgs"),
+            Icon = new PathIcon
+            {
+                Data = (Geometry)cv(typeof(Geometry), IconData.OpenFile),
+                Foreground = App.GetBrush("IconForegroundBrush")
+            }
+        };
+        runArgsItem.Click += (_, _) => LaunchCard(card, FilePathLaunchAction.RunWithArguments);
+
+        var openLocationItem = new MenuFlyoutItem
+        {
+            Style = (Style)Application.Current.Resources["GlassMenuFlyoutItemStyle"],
+            Text = App.GetString("Path_OpenLocation_Button"),
+            Icon = new PathIcon
+            {
+                Data = (Geometry)cv(typeof(Geometry), IconData.OpenFolder),
+                Foreground = App.GetBrush("IconForegroundBrush")
+            }
+        };
+        openLocationItem.Click += (_, _) =>
+        {
+            var livePath = GetLivePathForCard(card);
+            if (!string.IsNullOrWhiteSpace(livePath)) OpenPathLocation(card, livePath);
+        };
+
+        var copyPathItem = new MenuFlyoutItem
+        {
+            Style = (Style)Application.Current.Resources["GlassMenuFlyoutItemStyle"],
+            Text = App.GetString("Path_Menu_CopyPath"),
+            Icon = new PathIcon
+            {
+                Data = (Geometry)cv(typeof(Geometry), IconData.CopyPath),
+                Foreground = App.GetBrush("IconForegroundBrush")
+            }
+        };
+        copyPathItem.Click += (_, _) =>
+        {
+            var livePath = GetLivePathForCard(card);
+            if (!string.IsNullOrWhiteSpace(livePath)) CopyPath(livePath);
+        };
+
+        var configItem = new MenuFlyoutItem
+        {
+            Style = (Style)Application.Current.Resources["GlassMenuFlyoutItemStyle"],
+            Text = App.GetString("Path_Menu_Configure"),
+            Icon = new PathIcon
+            {
+                Data = App.CreateGeometry(string.Join(" ", IconData.ModelManage)),
+                Foreground = App.GetBrush("IconForegroundBrush")
+            }
+        };
+        configItem.Click += (_, _) => ShowConfigDialog(card);
 
         var starItem = new MenuFlyoutItem
         {
@@ -1805,7 +2235,10 @@ public sealed partial class FilePathPage : Page
         };
         checkItem.Click += (_, _) =>
         {
-            if (!_pathCardData.TryGetValue(card, out var data) || string.IsNullOrWhiteSpace(data.path))
+
+
+            var data = new { path = GetLivePathForCard(card) };
+            if (string.IsNullOrWhiteSpace(data.path))
             {
                 App.ShowToast(App.GetString("Path_Toast_NoCheckable"), ToastTone.Error);
                 return;
@@ -1828,15 +2261,21 @@ public sealed partial class FilePathPage : Page
         };
         editItem.Click += (_, _) =>
         {
-            if (!_pathCardData.TryGetValue(card, out var data)) return;
+
+
+            if (!_cardIds.TryGetValue(card, out var editId)) return;
+            var live = App.Store?.Database.PathBackupItems.FirstOrDefault(x => x.Id == editId);
+            if (live is null) return;
             _editingPathCard = card;
             NewPathDialogTitle.Text = App.GetString("Path_Edit_Title");
-            NewPathNameBox.Text = data.name;
-            NewPathInputBox.Text = data.path;
-            NewPathNoteBox.Text = data.note;
-            _editPathOrigName = data.name;
-            _editPathOrigPath = data.path.Trim('"');
-            _editPathOrigNote = data.note;
+            NewPathNameBox.Text = live.Name;
+            NewPathInputBox.Text = live.Path;
+            NewPathNoteBox.Text = live.Note;
+
+
+            _editPathOrigName = (live.Name ?? "").Trim();
+            _editPathOrigPath = (live.Path ?? "").Trim().Trim('"');
+            _editPathOrigNote = (live.Note ?? "").Trim();
             ShowNewPathDialog(true);
         };
 
@@ -1859,10 +2298,17 @@ public sealed partial class FilePathPage : Page
             ShowDeleteConfirmDialog();
         };
 
+        menu.Items.Add(runAdminItem);
+        if (pathEntry != null && !string.IsNullOrWhiteSpace(pathEntry.LaunchArguments))
+            menu.Items.Add(runArgsItem);
+        menu.Items.Add(openLocationItem);
+        menu.Items.Add(copyPathItem);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(configItem);
+        menu.Items.Add(editItem);
         menu.Items.Add(pinItem);
         menu.Items.Add(starItem);
         menu.Items.Add(checkItem);
-        menu.Items.Add(editItem);
         menu.Items.Add(sep);
         menu.Items.Add(deleteItem);
         return menu;
@@ -1987,8 +2433,11 @@ public sealed partial class FilePathPage : Page
 
         var targets = new List<(Border Card, string Path, long Gen)>();
         foreach (var card in candidates)
-            if (_pathCardData.TryGetValue(card, out var data) && !string.IsNullOrWhiteSpace(data.path))
-                targets.Add((card, data.path, ClaimPathStatusGen(card)));
+        {
+            var livePath = GetLivePathForCard(card);
+            if (!string.IsNullOrWhiteSpace(livePath))
+                targets.Add((card, livePath, ClaimPathStatusGen(card)));
+        }
         if (targets.Count == 0) return 0;
 
         var results = new List<(Border Card, bool IsValid, bool IsFile, long Gen)>();
@@ -2050,14 +2499,14 @@ public sealed partial class FilePathPage : Page
     {
         if (e.Key != Windows.System.VirtualKey.Escape) return;
         if (DeleteConfirmOverlay.Visibility == Visibility.Visible) { HideDeleteConfirmDialog(); e.Handled = true; return; }
+        if (ConfigOverlay.Visibility == Visibility.Visible) { HideConfigDialog(); e.Handled = true; return; }
         if (NewPathOverlay.Visibility == Visibility.Visible) { HideNewPathDialog(); e.Handled = true; return; }
     }
 
     private void RootGrid_ContextRequested(UIElement sender, ContextRequestedEventArgs args)
     {
-        var menu = BuildEmptyAreaMenu();
 
         if (!args.TryGetPosition(sender, out var point)) point = new Windows.Foundation.Point(0, 0);
-        menu.ShowAt(sender, point);
+        App.ShowContextMenuDeferred(ContentRoot, point, BuildEmptyAreaMenu);
     }
 }

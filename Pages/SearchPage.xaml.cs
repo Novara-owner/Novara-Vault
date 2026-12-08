@@ -76,18 +76,29 @@ public sealed partial class SearchPage : Page
         {
             UpdateCancelButtonVisibility();
             UpdateModeIcon();
-            if (PaletteMode) { _wasPaletteMode = true; RenderCommands(); return; }
+            if (PaletteMode)
+            {
+                _wasPaletteMode = true;
+
+
+                CancelInFlightSearch();
+                RenderCommands();
+                return;
+            }
 
 
             if (_wasPaletteMode)
             {
                 _wasPaletteMode = false;
+                CancelInFlightSearch();
                 ResultPanel.Children.Clear();
                 ShowBlankHint();
             }
             if (string.IsNullOrWhiteSpace(SearchBox.Text))
             {
-                _pendingQuery = null;
+
+
+                CancelInFlightSearch();
                 ShowBlankHint();
             }
         };
@@ -240,7 +251,7 @@ public sealed partial class SearchPage : Page
 
     private void RenderCommands()
     {
-        _renderCts?.Cancel(); _renderCts = null;
+        DisposeRenderCts();
         _cmdMatched.Clear();
         var filter = SearchBox.Text.Length > 1 ? SearchBox.Text.Substring(1).Trim() : "";
         foreach (var c in PaletteCommands)
@@ -441,16 +452,18 @@ public sealed partial class SearchPage : Page
     {
         var db = App.Store?.Database;
         if (db == null) return new(new(), new(), new(), new(), new());
+
+
         return new(
-            db.MemoEntries.Where(x => !x.IsDeleted).Select(e => new MemoIndexSource(e.Id, e.Name, e.Type, e.KeyInfo,
+            db.MemoEntries.Where(x => !x.IsDeleted && x.PurgedAt == default).Select(e => new MemoIndexSource(e.Id, e.Name, e.Type, e.KeyInfo,
                 e.CreatedAt, e.Fields.Where(f => f != null).Select(f => (f.Label, f.Value ?? "")).ToArray())).ToList(),
-            db.PathBackupItems.Where(x => !x.IsDeleted)
+            db.PathBackupItems.Where(x => !x.IsDeleted && x.PurgedAt == default)
                 .Select(p => new PathIndexSource(p.Id, p.Name, p.Path, p.Note, p.CreatedAt)).ToList(),
-            db.TodoCards.Where(x => !x.IsDeleted)
+            db.TodoCards.Where(x => !x.IsDeleted && x.PurgedAt == default)
                 .Select(t => new TodoIndexSource(t.Id, t.Title, t.MainText, t.SubTexts.Where(s => s != null).ToArray(), t.CreatedAt)).ToList(),
-            db.NoteCards.Where(x => !x.IsDeleted)
+            db.NoteCards.Where(x => !x.IsDeleted && x.PurgedAt == default)
                 .Select(n => new NoteIndexSource(n.Id, n.Title, n.Content, n.CreatedAt)).ToList(),
-            db.DiaryItems.Where(x => !x.IsDeleted)
+            db.DiaryItems.Where(x => !x.IsDeleted && x.PurgedAt == default)
                 .Select(d => new DiaryIndexSource(d.Id, d.Title, d.Content, d.CreatedAt, d.ModifiedAt, d.Format)).ToList());
     }
 
@@ -577,7 +590,7 @@ public sealed partial class SearchPage : Page
                     list.Add(it);
 
 
-            var sortWords = key.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var sortWords = key.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             list.Sort((a, b) =>
             {
 
@@ -604,6 +617,17 @@ public sealed partial class SearchPage : Page
         _items.AddRange(matched);
         _currentKey = key;
         Render(key);
+    }
+
+
+
+
+
+    private void CancelInFlightSearch()
+    {
+        _searchGen++;
+        _pendingQuery = null;
+        DisposeRenderCts();
     }
 
 
@@ -777,7 +801,7 @@ public sealed partial class SearchPage : Page
             return tb;
         }
 
-        var words = key.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var words = key.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var hits = new List<(int Start, int Len)>();
         foreach (var w in words)
         {

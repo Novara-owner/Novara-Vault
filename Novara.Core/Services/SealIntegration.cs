@@ -108,6 +108,23 @@ public static class SealIntegration
 
 
 
+
+
+
+
+
+    internal static void FlushFileToDisk(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+        stream.Flush(flushToDisk: true);
+    }
+
+
+
+
+
     public static bool ExportBackupWithoutSeal(
         NovaraStore store, string targetPath, bool includeFilePathEntries)
     {

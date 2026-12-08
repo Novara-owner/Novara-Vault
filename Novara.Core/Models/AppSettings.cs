@@ -16,6 +16,12 @@ public class AppSettings
 
 
 
+
+
+    public bool HoverLiftEnabled { get; set; } = true;
+
+
+
     public string UpdatePendingVersion { get; set; } = "";
 
 

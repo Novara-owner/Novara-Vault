@@ -85,7 +85,28 @@ public static class McpService
                 return;
             }
             if (helloLine == null) return;
-            var hello = JsonSerializer.Deserialize<HelloMsg>(helloLine, JsonOpts);
+
+
+
+
+            HelloMsg? hello;
+            try
+            {
+                hello = JsonSerializer.Deserialize<HelloMsg>(helloLine, JsonOpts);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                try
+                {
+                    writer.WriteLine(JsonSerializer.Serialize(new HelloResp
+                    {
+                        Ok = false,
+                        Error = App.GetString("Mcp_Audit_HandshakeNotJson"),
+                    }, JsonOpts));
+                }
+                catch { }
+                return;
+            }
 
 
 
@@ -383,6 +404,23 @@ public static class McpService
     }
 
 
+
+
+
+    public static void RevokeAllDeleteBits()
+    {
+        lock (WhitelistGate)
+        {
+            var db = App.Store?.Database;
+            if (db == null) return;
+            var settings = db.AppSettings;
+            var keep = ~(long)McpPermissions.AllDelete;
+            foreach (var record in settings.McpClientPermissions)
+                record.Permissions &= keep;
+        }
+    }
+
+
     public static McpPerm ReadClientPermissions(string path)
     {
         lock (WhitelistGate)
@@ -519,9 +557,32 @@ public static class McpService
 
 
 
-        var gateType = req.Method is "read_item" or "list_items" or "search_items"
-            ? validatedType
-            : GetStr(req.Params, "type");
+
+
+
+
+
+        string? gateType;
+        if (req.Method is "read_item" or "list_items" or "search_items")
+        {
+            gateType = validatedType;
+        }
+        else if (req.Method is "delete_item" or "restore_item")
+        {
+            var strictDeleteType = GetStrStrict(req.Params, "type");
+            if (strictDeleteType == null)
+            {
+
+                var missingMsg = "缺少参数 type";
+                Audit("call", clientPath, req.Method, ok: false, reason: missingMsg);
+                return new RespMsg { Id = req.Id, Ok = false, Error = new RespError { Message = missingMsg } };
+            }
+            gateType = strictDeleteType;
+        }
+        else
+        {
+            gateType = GetStr(req.Params, "type");
+        }
         var required = McpPermissions.RequiredFor(req.Method, gateType);
         var granted = McpPermissions.GetFor(entryDb.AppSettings, clientPath);
         if (!McpPermissions.IsPermitted(granted, req.Method, gateType))
@@ -589,25 +650,27 @@ public static class McpService
                 "list_items" => McpLogic.ListItems(db, validatedType, granted),
                 "read_item" => McpLogic.ReadItem(db, validatedType!, ReqStr(req.Params, "id")),
                 "search_items" => McpLogic.SearchItems(db, ReqStr(req.Params, "query"), validatedType, granted),
-                "delete_item" => Delete(store, ReqStr(req.Params, "type"), ReqStr(req.Params, "id"), ref postGate),
+                "delete_item" => Delete(store, db, ReqStr(req.Params, "type"), ReqStr(req.Params, "id"), ref postGate),
                 "restore_item" => McpLogic.RestoreItem(db, ReqStr(req.Params, "type"), ReqStr(req.Params, "id")),
                 "get_auth_status" => McpLogic.AuthStatus(granted, entryDb.AppSettings.McpDeleteEnabled),
 
-                "create_memo" => McpLogic.CreateMemo(db, ReqStr(req.Params, "name"), ReqStr(req.Params, "type"),
-                    GetStr(req.Params, "keyInfo"), GetFields(req.Params), GetGuid(req.Params, "groupId"), GetStr(req.Params, "iconKey"), currentWs),
-                "create_todo" => McpLogic.CreateTodo(db, ReqStr(req.Params, "title"), ReqStr(req.Params, "mainText"),
-                    GetStrings(req.Params, "subTexts"), GetStr(req.Params, "iconKey"), currentWs),
-                "create_note" => McpLogic.CreateNote(db, ReqStr(req.Params, "title"), ReqStr(req.Params, "content"), GetStr(req.Params, "iconKey"), currentWs),
-                "create_diary" => CreateDiary(db, ReqStr(req.Params, "title"), ReqStr(req.Params, "content"), GetStr(req.Params, "format"), currentWs),
-                "create_path" => McpLogic.CreatePath(db, ReqStr(req.Params, "name"), ReqStr(req.Params, "path"), GetStr(req.Params, "note"), currentWs),
 
-                "update_memo" => UpdateMemo(db, ReqStr(req.Params, "id"), GetStr(req.Params, "name"), GetStr(req.Params, "type"),
-                    GetStr(req.Params, "keyInfo"), GetFields(req.Params), clearGroup ? (Guid?)null : GetGuid(req.Params, "groupId"), GetStr(req.Params, "iconKey"), clearGroup),
-                "update_todo" => UpdateTodo(db, ReqStr(req.Params, "id"), GetStr(req.Params, "title"), GetStr(req.Params, "mainText"),
-                    GetStrings(req.Params, "subTexts"), GetStr(req.Params, "iconKey"), ref postGate),
-                "update_note" => UpdateNote(db, ReqStr(req.Params, "id"), GetStr(req.Params, "title"), GetStr(req.Params, "content"), GetStr(req.Params, "iconKey"), ref postGate),
-                "update_diary" => UpdateDiary(db, ReqStr(req.Params, "id"), GetStr(req.Params, "title"), GetStr(req.Params, "content")),
-                "update_path" => UpdatePath(db, ReqStr(req.Params, "id"), GetStr(req.Params, "name"), GetStr(req.Params, "path"), GetStr(req.Params, "note")),
+
+                "create_memo" => McpLogic.CreateMemo(db, ReqStr(req.Params, "name"), ReqStr(req.Params, "type"),
+                    GetStrStrict(req.Params, "keyInfo"), GetFields(req.Params), GetGuid(req.Params, "groupId"), GetStrStrict(req.Params, "iconKey"), currentWs),
+                "create_todo" => McpLogic.CreateTodo(db, ReqStr(req.Params, "title"), ReqStr(req.Params, "mainText"),
+                    GetStrings(req.Params, "subTexts"), GetStrStrict(req.Params, "iconKey"), currentWs),
+                "create_note" => McpLogic.CreateNote(db, ReqStr(req.Params, "title"), ReqStr(req.Params, "content"), GetStrStrict(req.Params, "iconKey"), currentWs),
+                "create_diary" => CreateDiary(db, ReqStr(req.Params, "title"), ReqStr(req.Params, "content"), GetStrStrict(req.Params, "format"), currentWs),
+                "create_path" => McpLogic.CreatePath(db, ReqStr(req.Params, "name"), ReqStr(req.Params, "path"), GetStrStrict(req.Params, "note"), currentWs),
+
+                "update_memo" => UpdateMemo(db, ReqStr(req.Params, "id"), GetStrStrict(req.Params, "name"), GetStrStrict(req.Params, "type"),
+                    GetStrStrict(req.Params, "keyInfo"), GetFields(req.Params), clearGroup ? (Guid?)null : GetGuid(req.Params, "groupId"), GetStrStrict(req.Params, "iconKey"), clearGroup),
+                "update_todo" => UpdateTodo(db, ReqStr(req.Params, "id"), GetStrStrict(req.Params, "title"), GetStrStrict(req.Params, "mainText"),
+                    GetStrings(req.Params, "subTexts"), GetStrStrict(req.Params, "iconKey"), ref postGate),
+                "update_note" => UpdateNote(db, ReqStr(req.Params, "id"), GetStrStrict(req.Params, "title"), GetStrStrict(req.Params, "content"), GetStrStrict(req.Params, "iconKey"), ref postGate),
+                "update_diary" => UpdateDiary(db, ReqStr(req.Params, "id"), GetStrStrict(req.Params, "title"), GetStrStrict(req.Params, "content")),
+                "update_path" => UpdatePath(db, ReqStr(req.Params, "id"), GetStrStrict(req.Params, "name"), GetStrStrict(req.Params, "path"), GetStrStrict(req.Params, "note")),
 
                 _ => throw new McpError($"未知工具: {req.Method}")
                 };
@@ -897,19 +960,24 @@ public static class McpService
 
 
 
-    private static object Delete(NovaraStore store, string type, string id, ref Action? postGate)
+    private static object Delete(NovaraStore store, NovaraDatabase db, string type, string id, ref Action? postGate)
     {
-        if (!store.Database.AppSettings.McpDeleteEnabled)
+
+
+
+
+
+        if (!db.AppSettings.McpDeleteEnabled)
             throw new McpError("MCP 删除操作未开启，请在 Novara 设置中打开权限");
-        McpLogic.DeleteItem(store.Database, type, id);
+        McpLogic.DeleteItem(db, type, id);
 
 
 
         if ((type == "todo" || type == "note") && Guid.TryParse(id, out var delId))
         {
             var card = type == "todo"
-                ? store.Database.TodoCards.FirstOrDefault(x => x.Id == delId) as object
-                : store.Database.NoteCards.FirstOrDefault(x => x.Id == delId);
+                ? db.TodoCards.FirstOrDefault(x => x.Id == delId) as object
+                : db.NoteCards.FirstOrDefault(x => x.Id == delId);
 
 
 
@@ -942,6 +1010,7 @@ public static class McpService
     private static string? GetStrStrict(JsonElement? p, string key)
     {
         if (p is not { } e || e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(key, out var v)) return null;
+        if (v.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return null;
         if (v.ValueKind != JsonValueKind.String) throw new McpError($"{key} 必须是字符串");
         return v.GetString();
     }
@@ -956,6 +1025,10 @@ public static class McpService
     {
 
 
+
+        if (p is { } pe && pe.ValueKind == JsonValueKind.Object && pe.TryGetProperty(key, out var pv)
+            && pv.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined or JsonValueKind.String))
+            throw new McpError($"{key} 必须是字符串 GUID");
         var s = GetStr(p, key);
         if (string.IsNullOrEmpty(s)) return null;
         if (!Guid.TryParse(s, out var g)) throw new McpError($"{key} 不是有效的 GUID: {s}");
@@ -964,7 +1037,11 @@ public static class McpService
 
     private static List<McpFieldInput>? GetFields(JsonElement? p)
     {
-        if (p is not { } e || !e.TryGetProperty("fields", out var v) || v.ValueKind != JsonValueKind.Array) return null;
+
+
+        if (p is not { } e || e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("fields", out var v)) return null;
+        if (v.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return null;
+        if (v.ValueKind != JsonValueKind.Array) throw new McpError("fields 必须是对象数组 {label, value, canCopy}");
         var list = new List<McpFieldInput>();
         foreach (var x in v.EnumerateArray())
         {
@@ -982,7 +1059,10 @@ public static class McpService
 
     private static List<string>? GetStrings(JsonElement? p, string key)
     {
-        if (p is not { } e || !e.TryGetProperty(key, out var v) || v.ValueKind != JsonValueKind.Array) return null;
+
+        if (p is not { } e || e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(key, out var v)) return null;
+        if (v.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return null;
+        if (v.ValueKind != JsonValueKind.Array) throw new McpError($"{key} 必须是字符串数组");
 
 
         foreach (var x in v.EnumerateArray())

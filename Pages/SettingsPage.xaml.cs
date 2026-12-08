@@ -28,6 +28,10 @@ public sealed partial class SettingsPage : Page
         => DialogUi.ShowOverlay(SettingsRoot, _overlayAnimGens, _overlayDialogs, overlay, dialog, transform, _dialogWidthFit);
 
 
+    private void InstallFocusTrap(Grid overlay, Border dialog)
+        => DialogUi.InstallFocusTrap(SettingsRoot, overlay, dialog);
+
+
 
 
 
@@ -46,7 +50,7 @@ public sealed partial class SettingsPage : Page
 
     private string _currentTheme = App.CurrentTheme;
     private string _pendingTheme = string.Empty;
-    private bool? _pendingAnimationToggle;
+    private (bool Anim, bool Lift)? _pendingAnimationToggle;
     private string _autoStart = "关闭";
     private string _contextMenu = "开启";
     private string _closeBehavior = "直接退出";
@@ -133,6 +137,13 @@ public sealed partial class SettingsPage : Page
             UpdateUpToDateOverlay.Visibility = Visibility.Collapsed;
 
             _animSetPwd = _animChangePwd = _animCloseLock = _animWarn = false;
+            _closeLockDialogGen++;
+            _closeLockVerifyInFlight = false;
+            _winHelloGen++;
+            _winHelloCts?.Cancel();
+            _winHelloCts?.Dispose();
+            _winHelloCts = null;
+            _winHelloFlowGen = 0;
             _themeRestartAnimating = _languageRestartAnimating = false;
             _themeRestartHiding = _languageRestartHiding = false;
             _animAutoLockSync = false;
@@ -230,7 +241,10 @@ public sealed partial class SettingsPage : Page
     }
 
     private void ChangePasswordOldBox_PasswordChanged(object sender, RoutedEventArgs e)
-        => ClearPasswordError(ChangePasswordOldBox, ChangePasswordOldError);
+    {
+        ClearPasswordError(ChangePasswordOldBox, ChangePasswordOldError);
+        UpdateChangePasswordConfirmEnabled();
+    }
 
     private void ClosePrivacyLockPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
         => ClearPasswordError(ClosePrivacyLockPasswordBox, ClosePrivacyLockPasswordError);
@@ -335,7 +349,9 @@ public sealed partial class SettingsPage : Page
         var menu = new MenuFlyout { MenuFlyoutPresenterStyle = (Style)Application.Current.Resources["GlassMenuFlyoutPresenterStyle"] };
         var accentBrush = App.GetBrush("AppTextPrimaryBrush");
         var normalBrush = App.GetBrush("AppTextSecondaryBrush");
-        var current = App.IsAnimationsEnabled;
+
+        bool animOn = App.IsAnimationsEnabled;
+        bool liftOnlyOff = animOn && !App.IsHoverLiftEnabled;
 
         MenuFlyoutItem MakeItem(string text, bool active)
         {
@@ -343,28 +359,52 @@ public sealed partial class SettingsPage : Page
             if (active) item.Icon = new FontIcon { Glyph = "\uE73E", FontSize = 12, Foreground = accentBrush };
             return item;
         }
-        var onItem = MakeItem(App.GetString("Setting_Autostart_On"), current);
-        var offItem = MakeItem(App.GetString("Setting_Autostart_Off"), !current);
-        onItem.Click += (_, _) => RequestAnimationsEnabled(true);
-        offItem.Click += (_, _) => RequestAnimationsEnabled(false);
-        menu.Items.Add(onItem); menu.Items.Add(offItem);
+        var onItem = MakeItem(App.GetString("Setting_Autostart_On"), animOn && !liftOnlyOff);
+        var noLiftItem = MakeItem(App.GetString("Setting_Anim_NoLift"), liftOnlyOff);
+        var offItem = MakeItem(App.GetString("Setting_Autostart_Off"), !animOn);
+        onItem.Click += (_, _) => RequestAnimationsEnabled(true, hoverLift: true);
+        noLiftItem.Click += (_, _) => RequestAnimationsEnabled(true, hoverLift: false);
+        offItem.Click += (_, _) => RequestAnimationsEnabled(false, hoverLift: null);
+        menu.Items.Add(onItem); menu.Items.Add(noLiftItem); menu.Items.Add(offItem);
         menu.ShowAt(AnimationButton, new Windows.Foundation.Point(0, AnimationButton.ActualHeight + 4));
     }
 
 
 
-    private void RequestAnimationsEnabled(bool enabled)
+
+
+    private void RequestAnimationsEnabled(bool enabled, bool? hoverLift)
     {
-        if (App.IsAnimationsEnabled == enabled) return;
+        if (App.IsAnimationsEnabled == enabled)
+        {
+
+            if (hoverLift is bool lift && App.IsHoverLiftEnabled != lift)
+            {
+                if (App.Store is { } liftStore)
+                {
+                    liftStore.Database.AppSettings.HoverLiftEnabled = lift;
+                    if (!liftStore.SaveSync())
+                    {
+                        liftStore.Database.AppSettings.HoverLiftEnabled = !lift;
+                    }
+                }
+                UpdateAnimationButton();
+            }
+            return;
+        }
         if (_themeRestartAnimating) return;
         _pendingTheme = string.Empty;
-        _pendingAnimationToggle = enabled;
+        _pendingAnimationToggle = (enabled, hoverLift ?? App.IsHoverLiftEnabled);
         ShowThemeRestartOverlay();
     }
 
     private void UpdateAnimationButton()
     {
-        AnimationButtonText.Text = App.GetString(App.IsAnimationsEnabled ? "Setting_Autostart_On" : "Setting_Autostart_Off");
+
+        AnimationButtonText.Text = App.GetString(
+            !App.IsAnimationsEnabled ? "Setting_Autostart_Off"
+            : App.IsHoverLiftEnabled ? "Setting_Autostart_On"
+            : "Setting_Anim_NoLift");
         ApplyToggleState(AnimationButton, App.IsAnimationsEnabled);
     }
 
@@ -389,7 +429,7 @@ private void ShowThemeRestartOverlay()
         _themeRestartAnimating = true;
 
 
-        bool isAnimation = _pendingAnimationToggle is bool;
+        bool isAnimation = _pendingAnimationToggle is not null;
         ThemeRestartTitleText.Text = App.GetString(isAnimation ? "Setting_AnimationRestart_Title" : "Setting_ThemeRestart_Title");
         ThemeRestartBodyText.Text = App.GetString(isAnimation ? "Setting_AnimationRestart_Tip" : "Theme_Restart_ConfirmTip");
         ThemeRestartScrim.Opacity = 0;
@@ -401,6 +441,7 @@ private void ShowThemeRestartOverlay()
         ThemeRestartDialogTransform.ScaleX = 0.94; ThemeRestartDialogTransform.ScaleY = 0.94; ThemeRestartDialogTransform.TranslateY = 24;
         RegisterDialogClamp(ThemeRestartOverlay, ThemeRestartDialog);
         ThemeRestartOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(ThemeRestartOverlay, ThemeRestartDialog);
         var sb = new Storyboard();
         var sa = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
         Storyboard.SetTarget(sa, ThemeRestartScrim); Storyboard.SetTargetProperty(sa, "Opacity");
@@ -445,20 +486,25 @@ private void ShowThemeRestartOverlay()
 
 
         if (ThemeRestartOverlay.Visibility != Visibility.Visible) { _restarting = false; return; }
-        if (_pendingAnimationToggle is not bool && string.IsNullOrEmpty(_pendingTheme)) { _restarting = false; return; }
+        if (_pendingAnimationToggle is null && string.IsNullOrEmpty(_pendingTheme)) { _restarting = false; return; }
 
 
-        if (_pendingAnimationToggle is bool animToggle)
+
+        if (_pendingAnimationToggle is { } animPending)
         {
             _pendingAnimationToggle = null;
             HideThemeRestartOverlay();
             if (App.Store is { } animStore)
             {
-                animStore.Database.AppSettings.AnimationsEnabled = animToggle;
+                var prevAnim = animStore.Database.AppSettings.AnimationsEnabled;
+                var prevLift = animStore.Database.AppSettings.HoverLiftEnabled;
+                animStore.Database.AppSettings.AnimationsEnabled = animPending.Anim;
+                animStore.Database.AppSettings.HoverLiftEnabled = animPending.Lift;
                 if (!animStore.SaveSync())
                 {
                     _restarting = false;
-                    animStore.Database.AppSettings.AnimationsEnabled = !animToggle;
+                    animStore.Database.AppSettings.AnimationsEnabled = prevAnim;
+                    animStore.Database.AppSettings.HoverLiftEnabled = prevLift;
                     UpdateAnimationButton();
                     return;
                 }
@@ -508,6 +554,12 @@ private void ShowThemeRestartOverlay()
             App.ShowToast(App.GetString("Common_Restart_EditorDirty"), ToastTone.Error);
         else if (outcome == MainWindow.RestartOutcome.SaveFailed)
             App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+        else if (outcome == MainWindow.RestartOutcome.LaunchFailed)
+        {
+
+            App.ShowToast(App.GetString("Common_Restart_LaunchFailed"), ToastTone.Error);
+            Services.CrashLogger.LogNote("SettingsPage.RestartAppNow", "新进程启动失败，保持当前会话（可重试）");
+        }
     }
 
     private void ThemeRestartCancel_Click(object sender, RoutedEventArgs e)
@@ -823,12 +875,14 @@ private void ShowSetPasswordDialog()
 
         SetPasswordBox.Password = "";
         SetPasswordConfirmBox.Password = "";
+        UpdateSetPasswordConfirmEnabled();
         SetPasswordLockoutCheckBox.IsChecked = PasswordService.IsLockoutEnabled();
         SetPasswordDialogTransform.ScaleX = 0.94; SetPasswordDialogTransform.ScaleY = 0.94; SetPasswordDialogTransform.TranslateY = 24;
         SetPasswordDialog.Opacity = 0;
         SetPasswordScrim.Opacity = 0;
         RegisterDialogClamp(SetPasswordOverlay, SetPasswordDialog);
         SetPasswordOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(SetPasswordOverlay, SetPasswordDialog);
         var sb = new Storyboard();
         var si = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
         Storyboard.SetTarget(si, SetPasswordScrim); Storyboard.SetTargetProperty(si, "Opacity"); sb.Children.Add(si);
@@ -868,10 +922,44 @@ private void ShowSetPasswordDialog()
 
 
     private void SetPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
-        => UpdateLockPasswordStrength(SetPasswordBox, SetPasswordStrengthText);
+    {
+        UpdateLockPasswordStrength(SetPasswordBox, SetPasswordStrengthText);
+        UpdateSetPasswordConfirmEnabled();
+    }
 
     private void ChangePasswordNewBox_PasswordChanged(object sender, RoutedEventArgs e)
-        => UpdateLockPasswordStrength(ChangePasswordNewBox, ChangePasswordStrengthText);
+    {
+        UpdateLockPasswordStrength(ChangePasswordNewBox, ChangePasswordStrengthText);
+        UpdateChangePasswordConfirmEnabled();
+    }
+
+
+    private void SetPasswordConfirmBox_PasswordChanged(object sender, RoutedEventArgs e)
+        => UpdateSetPasswordConfirmEnabled();
+
+    private void ChangePasswordConfirmBox_PasswordChanged(object sender, RoutedEventArgs e)
+        => UpdateChangePasswordConfirmEnabled();
+
+
+
+    private void UpdateSetPasswordConfirmEnabled()
+    {
+        if (_setPwdInFlight) return;
+        var pw = SetPasswordBox.Password;
+        var confirm = SetPasswordConfirmBox.Password;
+        SetPasswordConfirmButton.IsEnabled = pw.Length >= 6 && pw == confirm;
+    }
+
+
+
+    private void UpdateChangePasswordConfirmEnabled()
+    {
+        if (_changePwdInFlight) return;
+        var oldPw = ChangePasswordOldBox.Password;
+        var newPw = ChangePasswordNewBox.Password;
+        var confirmPw = ChangePasswordConfirmBox.Password;
+        ChangePasswordConfirmButton.IsEnabled = oldPw.Length > 0 && newPw.Length >= 6 && newPw == confirmPw;
+    }
 
     private static void UpdateLockPasswordStrength(PasswordBox box, TextBlock text)
     {
@@ -882,11 +970,11 @@ private void ShowSetPasswordDialog()
         {
             case Novara.Services.BackupPasswordStrength.Strong:
                 text.Text = App.GetString("Setting_EncBackup_StrengthStrong");
-                text.Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0x4C, 0xAF, 0x50));
+                text.Foreground = App.GetBrush("AppPasswordStrengthStrongBrush");
                 break;
             case Novara.Services.BackupPasswordStrength.Medium:
                 text.Text = App.GetString("Setting_EncBackup_StrengthMedium");
-                text.Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xFF, 0xD7, 0x00));
+                text.Foreground = App.GetBrush("AppPasswordStrengthMediumBrush");
                 break;
             default:
                 text.Text = App.GetString("Setting_EncBackup_StrengthWeak");
@@ -914,11 +1002,13 @@ private void ShowSetPasswordDialog()
         ChangePasswordNewBox.Password = "";
         ChangePasswordConfirmBox.Password = "";
         ClearPasswordError(ChangePasswordOldBox, ChangePasswordOldError);
+        UpdateChangePasswordConfirmEnabled();
         ChangePasswordDialogTransform.ScaleX = 0.94; ChangePasswordDialogTransform.ScaleY = 0.94; ChangePasswordDialogTransform.TranslateY = 24;
         ChangePasswordDialog.Opacity = 0;
         ChangePasswordScrim.Opacity = 0;
         RegisterDialogClamp(ChangePasswordOverlay, ChangePasswordDialog);
         ChangePasswordOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(ChangePasswordOverlay, ChangePasswordDialog);
         var sb = new Storyboard();
         var si = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
         Storyboard.SetTarget(si, ChangePasswordScrim); Storyboard.SetTargetProperty(si, "Opacity"); sb.Children.Add(si);
@@ -966,15 +1056,14 @@ private void ShowSetPasswordDialog()
 
     private async void ChangePasswordConfirm_Click(object sender, RoutedEventArgs e)
     {
-        var oldPw = ChangePasswordOldBox.Password.Trim();
-        var newPw = ChangePasswordNewBox.Password.Trim();
-        var confirmPw = ChangePasswordConfirmBox.Password.Trim();
+        if (_animChangePwd) return;
+        if (_changePwdInFlight) return;
+        var oldPw = ChangePasswordOldBox.Password;
+        var newPw = ChangePasswordNewBox.Password;
+        var confirmPw = ChangePasswordConfirmBox.Password;
 
-        if (oldPw.Length < 6)
-        {
-            ShowPasswordError(ChangePasswordOldBox, ChangePasswordOldError, App.GetString("Store_Err_WrongPassword"));
-            return;
-        }
+
+
         if (newPw.Length < 6)
         {
             FlashTextBox(ChangePasswordNewBox);
@@ -992,33 +1081,36 @@ private void ShowSetPasswordDialog()
         }
 
 
-        if (await System.Threading.Tasks.Task.Run(() => SealService.Current.MatchesSpacePassword(newPw)))
-        {
-            App.ShowToast(App.GetString("Seal_MainPwd_SameAsSpace"), ToastTone.Error);
-            FlashTextBox(ChangePasswordNewBox);
-            return;
-        }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-        if (_changePwdInFlight) return;
         _changePwdInFlight = true;
         ChangePasswordConfirmButton.IsEnabled = false;
         ChangePasswordCancelButton.IsEnabled = false;
-        int changeStage;
+        ChangePasswordOldBox.IsEnabled = false;
+        ChangePasswordNewBox.IsEnabled = false;
+        ChangePasswordConfirmBox.IsEnabled = false;
+        var oldAtStart = oldPw;
+        var newAtStart = newPw;
+        var confirmAtStart = confirmPw;
+        int changeStage = 3;
         try
         {
+
+            bool sameAsSpace;
+            try { sameAsSpace = await System.Threading.Tasks.Task.Run(() => SealService.Current.MatchesSpacePassword(newPw)); }
+            catch { sameAsSpace = false; }
+            if (sameAsSpace)
+            {
+                App.ShowToast(App.GetString("Seal_MainPwd_SameAsSpace"), ToastTone.Error);
+                FlashTextBox(ChangePasswordNewBox);
+                return;
+            }
+
+            if (ChangePasswordOldBox.Password != oldAtStart || ChangePasswordNewBox.Password != newAtStart || ChangePasswordConfirmBox.Password != confirmAtStart)
+            {
+                App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+                return;
+            }
+
             changeStage = await System.Threading.Tasks.Task.Run(() =>
             {
 
@@ -1026,8 +1118,18 @@ private void ShowSetPasswordDialog()
                 if (PasswordService.IsLockoutActive(out _)) return 6;
                 if (!PasswordService.Verify(oldPw))
                 {
-                    PasswordService.RegisterFailedAttempt();
-                    return PasswordService.IsLockoutActive(out _) ? 6 : 1;
+
+
+                    switch (PasswordService.CheckSecurityHealth())
+                    {
+                        case PasswordService.SecurityHealth.Ok:
+                            PasswordService.RegisterFailedAttempt();
+                            return PasswordService.IsLockoutActive(out _) ? 6 : 1;
+                        case PasswordService.SecurityHealth.TransientError:
+                            return 7;
+                        default:
+                            return 8;
+                    }
                 }
                 PasswordService.RegisterSuccessfulAttempt();
                 if (!PasswordService.StageChange(newPw)) return 2;
@@ -1048,12 +1150,18 @@ private void ShowSetPasswordDialog()
         finally
         {
             _changePwdInFlight = false;
-            ChangePasswordConfirmButton.IsEnabled = true;
             ChangePasswordCancelButton.IsEnabled = true;
+            ChangePasswordOldBox.IsEnabled = true;
+            ChangePasswordNewBox.IsEnabled = true;
+            ChangePasswordConfirmBox.IsEnabled = true;
+            UpdateChangePasswordConfirmEnabled();
         }
 
         if (changeStage == 6) { App.ShowToast(App.GetString("Lock_Locked_Title"), ToastTone.Error); ShowPasswordError(ChangePasswordOldBox, ChangePasswordOldError, App.GetString("Lock_Locked_Title")); return; }
         if (changeStage == 1) { ShowPasswordError(ChangePasswordOldBox, ChangePasswordOldError, App.GetString("Store_Err_WrongPassword")); return; }
+
+        if (changeStage == 7) { ShowPasswordError(ChangePasswordOldBox, ChangePasswordOldError, App.GetString("Store_Err_IoFail")); return; }
+        if (changeStage == 8) { ShowPasswordError(ChangePasswordOldBox, ChangePasswordOldError, App.GetString("Store_Err_SecurityMissing")); return; }
 
         if (changeStage == 2 || changeStage == 3) { FlashTextBox(ChangePasswordConfirmBox); return; }
         if (changeStage == 4)
@@ -1069,8 +1177,9 @@ private void ShowSetPasswordDialog()
 
 
             Services.CrashLogger.LogNote("ChangePasswordRollbackFailed", "数据库与密码文件不一致（暂存记录保留，启动时可恢复）");
-            ShowPasswordError(ChangePasswordOldBox, ChangePasswordOldError, App.GetString("Store_Err_WrongPassword"));
-            FlashTextBox(ChangePasswordConfirmBox);
+
+
+            App.ShowToast(App.GetString("Setting_PrivacyLock_ChangePwdRollbackFail"), ToastTone.Error);
             return;
         }
         if (WindowsHelloService.IsEnabled())
@@ -1109,6 +1218,11 @@ private void ShowSetPasswordDialog()
 
     private void DisablePrivacyLockButton_Click(object sender, RoutedEventArgs e)
     {
+
+
+        if (_closeLockVerifyInFlight) return;
+        if (_animCloseLock) return;
+        _closeLockDialogGen++;
         _animCloseLock = false;
         ClosePrivacyLockPasswordBox.Password = "";
         ClearPasswordError(ClosePrivacyLockPasswordBox, ClosePrivacyLockPasswordError);
@@ -1117,6 +1231,7 @@ private void ShowSetPasswordDialog()
         ClosePrivacyLockScrim.Opacity = 0;
         RegisterDialogClamp(ClosePrivacyLockOverlay, ClosePrivacyLockDialog);
         ClosePrivacyLockOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(ClosePrivacyLockOverlay, ClosePrivacyLockDialog);
         var sb = new Storyboard();
         var si = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
         Storyboard.SetTarget(si, ClosePrivacyLockScrim); Storyboard.SetTargetProperty(si, "Opacity"); sb.Children.Add(si);
@@ -1128,7 +1243,11 @@ private void ShowSetPasswordDialog()
 
     private void HideClosePrivacyLockDialog()
     {
+
+
+        if (_closeLockVerifyInFlight) return;
         if (_animCloseLock) return;
+        _closeLockDialogGen++;
         _animCloseLock = true;
         var sb = new Storyboard();
         var so = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(200) };
@@ -1150,13 +1269,8 @@ private void ShowSetPasswordDialog()
     private async void ClosePrivacyLockConfirm_Click(object sender, RoutedEventArgs e)
     {
         if (_closeLockVerifyInFlight) return;
-        var oldPw = ClosePrivacyLockPasswordBox.Password.Trim();
+        var oldPw = ClosePrivacyLockPasswordBox.Password;
 
-        if (oldPw.Length < 6)
-        {
-            ShowPasswordError(ClosePrivacyLockPasswordBox, ClosePrivacyLockPasswordError, App.GetString("Store_Err_WrongPassword"));
-            return;
-        }
 
         if (PasswordService.IsLockoutActive(out _))
         {
@@ -1170,6 +1284,7 @@ private void ShowSetPasswordDialog()
         _closeLockVerifyInFlight = true;
         var confirmButton = sender as Button;
         if (confirmButton != null) confirmButton.IsEnabled = false;
+        var openGen = _closeLockDialogGen;
         bool verified;
         try { verified = await System.Threading.Tasks.Task.Run(() => PasswordService.Verify(oldPw)); }
         catch { verified = false; }
@@ -1178,18 +1293,33 @@ private void ShowSetPasswordDialog()
             _closeLockVerifyInFlight = false;
             if (confirmButton != null) confirmButton.IsEnabled = true;
         }
+
+
+        if (openGen != _closeLockDialogGen) return;
         if (!verified)
         {
-            PasswordService.RegisterFailedAttempt();
-            if (PasswordService.IsLockoutActive(out _))
-                App.ShowToast(App.GetString("Lock_Locked_Title"), ToastTone.Error);
-            ShowPasswordError(ClosePrivacyLockPasswordBox, ClosePrivacyLockPasswordError, App.GetString("Store_Err_WrongPassword"));
+
+            switch (PasswordService.CheckSecurityHealth())
+            {
+                case PasswordService.SecurityHealth.Ok:
+                    PasswordService.RegisterFailedAttempt();
+                    if (PasswordService.IsLockoutActive(out _))
+                        App.ShowToast(App.GetString("Lock_Locked_Title"), ToastTone.Error);
+                    ShowPasswordError(ClosePrivacyLockPasswordBox, ClosePrivacyLockPasswordError, App.GetString("Store_Err_WrongPassword"));
+                    break;
+                case PasswordService.SecurityHealth.TransientError:
+                    ShowPasswordError(ClosePrivacyLockPasswordBox, ClosePrivacyLockPasswordError, App.GetString("Store_Err_IoFail"));
+                    break;
+                default:
+                    ShowPasswordError(ClosePrivacyLockPasswordBox, ClosePrivacyLockPasswordError, App.GetString("Store_Err_SecurityMissing"));
+                    break;
+            }
             return;
         }
         PasswordService.RegisterSuccessfulAttempt();
 
 
-        if (_animCloseLock || ClosePrivacyLockOverlay.Visibility != Visibility.Visible) return;
+        if (openGen != _closeLockDialogGen || _animCloseLock || ClosePrivacyLockOverlay.Visibility != Visibility.Visible) return;
         HideClosePrivacyLockDialog();
         ShowPrivacyLockWarningDialog();
     }
@@ -1222,6 +1352,7 @@ private void ShowPrivacyLockWarningDialog()
         PrivacyLockWarningScrim.Opacity = 0;
         RegisterDialogClamp(PrivacyLockWarningOverlay, PrivacyLockWarningDialog);
         PrivacyLockWarningOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(PrivacyLockWarningOverlay, PrivacyLockWarningDialog);
         var sb = new Storyboard();
         var si = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
         Storyboard.SetTarget(si, PrivacyLockWarningScrim); Storyboard.SetTargetProperty(si, "Opacity"); sb.Children.Add(si);
@@ -1408,6 +1539,7 @@ private void ShowPrivacyLockWarningDialog()
         LanguageRestartDialogTransform.ScaleX = 0.94; LanguageRestartDialogTransform.ScaleY = 0.94; LanguageRestartDialogTransform.TranslateY = 24;
         RegisterDialogClamp(LanguageRestartOverlay, LanguageRestartDialog);
         LanguageRestartOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(LanguageRestartOverlay, LanguageRestartDialog);
         var sb = new Storyboard();
         var sa = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
         Storyboard.SetTarget(sa, LanguageRestartScrim); Storyboard.SetTargetProperty(sa, "Opacity");
@@ -1599,6 +1731,7 @@ private void ShowPrivacyLockWarningDialog()
     private bool SetQuickCaptureEnabled(bool on)
     {
         var s = App.Store?.Database.AppSettings; if (s == null) return false;
+        if (on == s.QuickCaptureEnabled) return true;
         var previous = s.QuickCaptureEnabled;
         s.QuickCaptureEnabled = on;
         if (on)
@@ -1609,6 +1742,8 @@ private void ShowPrivacyLockWarningDialog()
             {
                 s.QuickCaptureEnabled = previous;
                 ApplyQuickCaptureState();
+
+                if (previous) App.MainWindow?.ApplyQuickCaptureHotkey();
                 _ = App.Store?.SaveSync();
                 return false;
             }
@@ -1658,10 +1793,20 @@ private void ShowPrivacyLockWarningDialog()
             mi.Click += (_, _) =>
             {
                 var s = App.Store?.Database.AppSettings; if (s == null) return;
+                var previous = s.QuickCaptureHotkey;
                 s.QuickCaptureHotkey = id;
                 ApplyQuickCaptureState();
+
+
+                if (App.MainWindow?.ApplyQuickCaptureHotkey() != true)
+                {
+                    s.QuickCaptureHotkey = previous;
+                    ApplyQuickCaptureState();
+                    App.MainWindow?.ApplyQuickCaptureHotkey();
+                    _ = App.Store?.SaveSync();
+                    return;
+                }
                 _ = App.Store?.SaveAsync();
-                App.MainWindow?.ApplyQuickCaptureHotkey();
             };
             menu.Items.Add(mi);
         }
@@ -1778,13 +1923,23 @@ private void ShowPrivacyLockWarningDialog()
     {
         if (enabled)
         {
+            if (_winHelloEnabled) return;
             ShowWindowsHelloDialog();
             _ = StartWinHelloEnableAsync().ContinueWith(t => System.Diagnostics.Debug.WriteLine($"WinHello enable failed: {t.Exception}"), System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
             return;
         }
-        WindowsHelloService.Disable();
-        _winHelloEnabled = false;
-        ApplyToggleState(WindowsHelloButton, false);
+
+        if (WindowsHelloService.Disable())
+        {
+            _winHelloEnabled = false;
+            ApplyToggleState(WindowsHelloButton, false);
+        }
+        else
+        {
+            _winHelloEnabled = true;
+            ApplyToggleState(WindowsHelloButton, true);
+            App.ShowToast(App.GetString("Hello_Disable_Fail"), ToastTone.Error);
+        }
     }
 
 
@@ -1794,22 +1949,18 @@ private void ShowPrivacyLockWarningDialog()
 
     private async Task StartWinHelloEnableAsync()
     {
-        if (_winHelloEnabling) return;
-        _winHelloEnabling = true;
+        var gen = _winHelloGen;
+        if (_winHelloFlowGen == gen) return;
+        _winHelloFlowGen = gen;
+        var ct = _winHelloCts?.Token ?? System.Threading.CancellationToken.None;
         try
         {
-        if (!await WindowsHelloService.IsAvailableAsync())
-        {
-
-            return;
-        }
+        if (!await WindowsHelloService.IsAvailableAsync()) return;
+        if (!IsWinHelloFlowCurrent(gen, ct)) return;
 
         var result = await WindowsHelloService.RequestVerificationAsync(App.GetString("Lock_WinHello_VerifyMsg"));
-        if (result != UserConsentVerificationResult.Verified)
-        {
-
-            return;
-        }
+        if (!IsWinHelloFlowCurrent(gen, ct)) return;
+        if (result != UserConsentVerificationResult.Verified) return;
 
         var pw = App.Store?.Password;
 
@@ -1817,30 +1968,49 @@ private void ShowPrivacyLockWarningDialog()
         bool enabled = false;
         if (!string.IsNullOrEmpty(pw))
             enabled = await System.Threading.Tasks.Task.Run(() => WindowsHelloService.Enable(pw!));
-        if (!enabled)
+        if (!IsWinHelloFlowCurrent(gen, ct))
         {
 
+
+
+            if (enabled && _winHelloFlowGen == gen)
+                await System.Threading.Tasks.Task.Run(() => WindowsHelloService.Disable());
             return;
         }
+        if (!enabled) return;
 
         _winHelloEnabled = true;
         ApplyToggleState(WindowsHelloButton, true);
         HideWindowsHelloDialog();
         }
-        finally { _winHelloEnabling = false; }
+        finally { if (_winHelloFlowGen == gen) _winHelloFlowGen = 0; }
     }
 
+
+    private bool IsWinHelloFlowCurrent(int gen, System.Threading.CancellationToken ct)
+        => gen == _winHelloGen && !ct.IsCancellationRequested
+           && WindowsHelloOverlay.Visibility == Visibility.Visible;
+
     private bool _animWinHello;
-    private bool _winHelloEnabling;
+    private int _winHelloGen;
+    private System.Threading.CancellationTokenSource? _winHelloCts;
+    private int _winHelloFlowGen;
 
     private void ShowWindowsHelloDialog()
     {
+
+
+        _winHelloGen++;
+        _winHelloCts?.Cancel();
+        _winHelloCts?.Dispose();
+        _winHelloCts = new System.Threading.CancellationTokenSource();
         _animWinHello = false;
         WindowsHelloDialogTransform.ScaleX = 0.94; WindowsHelloDialogTransform.ScaleY = 0.94; WindowsHelloDialogTransform.TranslateY = 24;
         WindowsHelloDialog.Opacity = 0;
         WindowsHelloScrim.Opacity = 0;
         RegisterDialogClamp(WindowsHelloOverlay, WindowsHelloDialog);
         WindowsHelloOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(WindowsHelloOverlay, WindowsHelloDialog);
         var sb = new Storyboard();
         var si = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
         Storyboard.SetTarget(si, WindowsHelloScrim); Storyboard.SetTargetProperty(si, "Opacity"); sb.Children.Add(si);
@@ -1852,6 +2022,11 @@ private void ShowPrivacyLockWarningDialog()
 
     private void HideWindowsHelloDialog()
     {
+
+        _winHelloGen++;
+        _winHelloCts?.Cancel();
+        _winHelloCts?.Dispose();
+        _winHelloCts = null;
         if (_animWinHello) return;
         _animWinHello = true;
         var sb = new Storyboard();
@@ -1921,8 +2096,10 @@ private void ShowPrivacyLockWarningDialog()
 
     private async void SetPasswordConfirm_Click(object sender, RoutedEventArgs e)
     {
-        var pw = SetPasswordBox.Password.Trim();
-        var confirm = SetPasswordConfirmBox.Password.Trim();
+        if (_animSetPwd) return;
+        if (_setPwdInFlight) return;
+        var pw = SetPasswordBox.Password;
+        var confirm = SetPasswordConfirmBox.Password;
 
         if (pw.Length < 6)
         {
@@ -1941,33 +2118,43 @@ private void ShowPrivacyLockWarningDialog()
         }
 
 
-        if (await System.Threading.Tasks.Task.Run(() => SealService.Current.MatchesSpacePassword(pw)))
-        {
-            App.ShowToast(App.GetString("Seal_MainPwd_SameAsSpace"), ToastTone.Error);
-            FlashTextBox(SetPasswordBox);
-            return;
-        }
 
-
-
-
-
-
-
-
-        if (_setPwdInFlight) return;
         _setPwdInFlight = true;
         SetPasswordConfirmButton.IsEnabled = false;
         SetPasswordCancelButton.IsEnabled = false;
-        bool created, encrypted;
+        SetPasswordBox.IsEnabled = false;
+        SetPasswordConfirmBox.IsEnabled = false;
+        var pwAtStart = pw;
+        var confirmAtStart = confirm;
+        bool created = false, encrypted = false;
 
 
 
         var settingsForLock = App.Store?.Database.AppSettings;
         var previousLockFlag = settingsForLock?.PrivacyLockEnabled ?? false;
-        if (settingsForLock != null) settingsForLock.PrivacyLockEnabled = true;
         try
         {
+
+            bool sameAsSpace;
+            try { sameAsSpace = await System.Threading.Tasks.Task.Run(() => SealService.Current.MatchesSpacePassword(pw)); }
+            catch { sameAsSpace = false; }
+            if (sameAsSpace)
+            {
+                App.ShowToast(App.GetString("Seal_MainPwd_SameAsSpace"), ToastTone.Error);
+                FlashTextBox(SetPasswordBox);
+                return;
+            }
+
+            if (SetPasswordBox.Password != pwAtStart || SetPasswordConfirmBox.Password != confirmAtStart)
+            {
+                App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+                return;
+            }
+            if (settingsForLock != null) settingsForLock.PrivacyLockEnabled = true;
+
+
+
+
             var outcome = await System.Threading.Tasks.Task.Run(() =>
             {
                 if (!PasswordService.Create(pw)) return (Created: false, Encrypted: false);
@@ -1980,8 +2167,10 @@ private void ShowPrivacyLockWarningDialog()
         finally
         {
             _setPwdInFlight = false;
-            SetPasswordConfirmButton.IsEnabled = true;
             SetPasswordCancelButton.IsEnabled = true;
+            SetPasswordBox.IsEnabled = true;
+            SetPasswordConfirmBox.IsEnabled = true;
+            UpdateSetPasswordConfirmEnabled();
         }
 
         if (!created)
@@ -2019,6 +2208,7 @@ private void ShowPrivacyLockWarningDialog()
     private bool _animChangePwd;
     private bool _animCloseLock;
     private bool _closeLockVerifyInFlight;
+    private int _closeLockDialogGen;
     private bool _animWarn;
     private bool _animWarnShow;
 

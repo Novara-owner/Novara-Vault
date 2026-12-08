@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -24,6 +24,7 @@ public sealed partial class LockScreenPage : Page
     private DispatcherTimer? _lockTimer;
 
     public event Action? UnlockSucceeded;
+
 
 
 
@@ -74,6 +75,9 @@ public sealed partial class LockScreenPage : Page
 
             WindowsHelloText.Visibility = WindowsHelloService.IsEnabled() ? Visibility.Visible : Visibility.Collapsed;
 
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(WindowsHelloText, App.GetString("Lock_WinHello_Button"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ForgotPasswordText, App.GetString("Lock_Forgot_Hint"));
+
             if (PasswordService.IsLockoutEnabled() && PasswordService.IsLockedOut(out _))
             {
                 EnterLockedState();
@@ -117,11 +121,9 @@ public sealed partial class LockScreenPage : Page
 
 
 
-    private const int AutoProbeLimit = 64;
-    private static readonly TimeSpan AutoProbeDebounce = TimeSpan.FromMilliseconds(400);
+
+
     private CancellationTokenSource? _autoUnlockCts;
-    private int _autoUnlockSeq;
-    private static int _autoProbeCount;
 
 
 
@@ -138,16 +140,8 @@ public sealed partial class LockScreenPage : Page
 
     private void PasswordInput_PasswordChanged(object sender, RoutedEventArgs e)
     {
-        if (_verifying) return;
-        if (PasswordInput.Password.Length < 6) return;
-        if (_autoProbeCount >= AutoProbeLimit) return;
-        _autoProbeCount++;
-        _autoUnlockCts?.Cancel();
-        _autoUnlockCts = new CancellationTokenSource();
-        var seq = ++_autoUnlockSeq;
 
-        var pw = PasswordInput.Password;
-        _ = CheckAutoUnlockAsync(pw, seq, _autoUnlockCts.Token);
+
     }
 
 
@@ -180,9 +174,19 @@ public sealed partial class LockScreenPage : Page
     private void RelockIfLoadIsOrphaned(int generation)
     {
         if (generation == _loadGeneration && _loadConsumers > 0) _loadConsumers--;
-        if (generation != _loadGeneration) return;
+
+
+
+
+
+
+
+
         if (_loadConsumers > 0) return;
-        if (App.Store is { IsLoaded: true } && !_verifying && !_unlockStarted
+
+
+
+        if (App.Store is { IsLoaded: true } && (!_verifying || _directUnlocked) && (!_unlockStarted || _directUnlocked)
             && (_lastLoadTask is null || _lastLoadTask.IsCompleted))
         {
             App.RelockStore();
@@ -194,50 +198,6 @@ public sealed partial class LockScreenPage : Page
         }
     }
 
-    private async System.Threading.Tasks.Task CheckAutoUnlockAsync(string pw, int seq, System.Threading.CancellationToken ct)
-    {
-        try { await System.Threading.Tasks.Task.Delay(AutoProbeDebounce, ct); } catch { return; }
-        if (seq != _autoUnlockSeq || _verifying) return;
-        if (PasswordInput.Password != pw) return;
-        var (loadTask, generation) = RunStoreLoadAsync(pw);
-        var result = await loadTask;
-
-
-
-        if (seq != _autoUnlockSeq || _verifying || PasswordInput.Password != pw)
-        {
-
-
-            RelockIfLoadIsOrphaned(generation);
-            return;
-        }
-        if (result?.Status == LoadStatus.Ok)
-        {
-            _verifying = true;
-            _failCount = 0;
-            PasswordService.SetFailCount(0);
-            App.ApplyStoredSettings();
-            PlayExitAnimation();
-            return;
-        }
-
-
-        if (result?.Status == LoadStatus.Corrupted) { CorruptDetected?.Invoke(); return; }
-        if (result?.Status == LoadStatus.IoError) { IoErrorDetected?.Invoke(); return; }
-        if (result?.Status == LoadStatus.KdfTooExpensive)
-        {
-
-
-            RelockIfLoadIsOrphaned(generation);
-            App.ShowToast(App.GetString("Store_Err_KdfTooExpensive"), ToastTone.Error);
-            return;
-        }
-
-
-
-        RelockIfLoadIsOrphaned(generation);
-    }
-
     private void UnlockButton_Click(object sender, RoutedEventArgs e) => _ = VerifyAsync();
 
     private bool _unlockStarted;
@@ -246,6 +206,7 @@ public sealed partial class LockScreenPage : Page
     private async System.Threading.Tasks.Task VerifyAsync()
     {
         if (_verifying) return;
+        if (App.MainWindow is { IsStoreDialogUp: true }) return;
         _verifying = true;
         FocusSink.Focus(FocusState.Programmatic);
         try { await UnlockWithPasswordAsync(PasswordInput.Password); }
@@ -253,8 +214,12 @@ public sealed partial class LockScreenPage : Page
         {
 
 
+
             _verifying = false;
             Novara.Services.CrashLogger.LogNote("LockScreenVerify", ex.Message);
+            ClearInput();
+            RelockIfLoadIsOrphaned(_loadGeneration);
+            App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
         }
     }
 
@@ -262,7 +227,7 @@ public sealed partial class LockScreenPage : Page
 
 
 
-    private async void WindowsHelloText_Tapped(object sender, TappedRoutedEventArgs e)
+    private async void WindowsHello_Click(object sender, RoutedEventArgs e)
     {
         await TryUnlockWithWindowsHelloAsync();
     }
@@ -271,16 +236,18 @@ public sealed partial class LockScreenPage : Page
     private async System.Threading.Tasks.Task TryUnlockWithWindowsHelloAsync(System.Threading.CancellationToken ct = default)
     {
         if (_verifying) return;
+        if (App.MainWindow is { IsStoreDialogUp: true }) return;
         _verifying = true;
         FocusSink.Focus(FocusState.Programmatic);
         try
         {
             ct.ThrowIfCancellationRequested();
             var result = await WindowsHelloService.RequestVerificationAsync(App.GetString("Lock_WinHello_VerifyMsg"));
-            if (result == UserConsentVerificationResult.DeviceNotPresent)
-            {
 
-                WindowsHelloText.Visibility = Visibility.Collapsed;
+
+            if (IsHelloUnavailable(result))
+            {
+                RetireWindowsHelloEntrance();
             }
             if (result != UserConsentVerificationResult.Verified)
             {
@@ -289,20 +256,27 @@ public sealed partial class LockScreenPage : Page
                 if (result != UserConsentVerificationResult.Canceled)
                     await ShakeAndFlashAsync();
                 _verifying = false;
+
+
+
+                RelockIfLoadIsOrphaned(_loadGeneration);
                 return;
             }
 
             var pw = WindowsHelloService.TryGetPassword();
             if (string.IsNullOrEmpty(pw))
             {
+
+                RetireWindowsHelloEntrance();
                 await ShakeAndFlashAsync();
                 _verifying = false;
+                RelockIfLoadIsOrphaned(_loadGeneration);
                 return;
             }
 
             await UnlockWithPasswordAsync(pw, fromHello: true);
         }
-        catch { _verifying = false; }
+        catch { _verifying = false; RelockIfLoadIsOrphaned(_loadGeneration); }
     }
 
     private async System.Threading.Tasks.Task AutoUnlockWithWindowsHelloAsync(System.Threading.CancellationToken ct)
@@ -312,7 +286,7 @@ public sealed partial class LockScreenPage : Page
 
         if (!await WindowsHelloService.IsAvailableAsync())
         {
-            WindowsHelloText.Visibility = Visibility.Collapsed;
+            RetireWindowsHelloEntrance();
             return;
         }
         if (_verifying) return;
@@ -321,8 +295,34 @@ public sealed partial class LockScreenPage : Page
         await TryUnlockWithWindowsHelloAsync(ct);
     }
 
+
+
+
+    private static bool IsHelloUnavailable(UserConsentVerificationResult result)
+        => result == UserConsentVerificationResult.DeviceNotPresent
+        || result == UserConsentVerificationResult.NotConfiguredForUser
+        || result == UserConsentVerificationResult.DisabledByPolicy;
+
+
+    private void RetireWindowsHelloEntrance()
+    {
+        WindowsHelloText.Visibility = Visibility.Collapsed;
+        try { WindowsHelloBreathing.Stop(); } catch { }
+    }
+
     private async System.Threading.Tasks.Task UnlockWithPasswordAsync(string pw, bool fromHello = false)
     {
+
+
+
+
+        if (pw.Length == 0)
+        {
+            await ShakeAndFlashAsync();
+            ClearInput();
+            _verifying = false;
+            return;
+        }
 
 
 
@@ -395,30 +395,78 @@ public sealed partial class LockScreenPage : Page
 
 
 
+
     private async System.Threading.Tasks.Task<bool> TrySealDirectUnlockAsync(string pw)
     {
-
-
-        var lockout = new Novara.Services.SealLockout(Novara.Services.SealSpacePaths.Default.Lockout);
-        if (lockout.IsLocked) return false;
-
-        var status = await System.Threading.Tasks.Task.Run(
-            () => SealService.Current.UnlockAsync(pw, SealSessionMode.Direct));
-        if (status != SealServiceStatus.Ok)
+        var directUnlocked = false;
+        try
         {
-            if (status == SealServiceStatus.WrongPassword) lockout.RegisterFailure();
+
+
+            _autoUnlockCts?.Cancel();
+
+
+
+            var lockout = new Novara.Services.SealLockout(Novara.Services.SealSpacePaths.Default.Lockout);
+            if (lockout.IsLocked) return false;
+
+            var status = await System.Threading.Tasks.Task.Run(
+                () => SealService.Current.UnlockAsync(pw, SealSessionMode.Direct));
+            if (status != SealServiceStatus.Ok)
+            {
+                if (status == SealServiceStatus.WrongPassword) lockout.RegisterFailure();
+                return false;
+            }
+
+            lockout.RegisterSuccess();
+
+
+
+
+
+
+
+            var pendingLoad = _lastLoadTask;
+            if (pendingLoad is { IsCompleted: false })
+            {
+                try { await pendingLoad; } catch {  }
+            }
+            if (App.Store is { IsLoaded: true })
+            {
+                App.RelockStore();
+                App.MainWindow?.BindStoreSaveFailed();
+                _lastLoadTask = null;
+                _lastLoadPw = null;
+            }
+
+
+
+            _loadConsumers = 0;
+
+
+            if (SealService.Current.ConsumeUnlockWeakened())
+                App.ShowToast(App.GetString("Seal_Unlock_Weakened"));
+
+            directUnlocked = true;
+            _directUnlocked = true;
+            PlayExitAnimation();
+            return true;
+        }
+        catch (Exception ex)
+        {
+
+
+
+            Novara.Services.CrashLogger.LogNote("SealDirectUnlock", ex.Message);
             return false;
         }
+        finally
+        {
 
-        lockout.RegisterSuccess();
 
 
-        if (SealService.Current.ConsumeUnlockWeakened())
-            App.ShowToast(App.GetString("Seal_Unlock_Weakened"));
-
-        _directUnlocked = true;
-        PlayExitAnimation();
-        return true;
+            if (directUnlocked && _loadConsumers > 0) _loadConsumers--;
+        }
     }
 
 
@@ -442,10 +490,10 @@ private void EnterLockedState()
     {
         _verifying = false;
         _autoUnlockCts?.Cancel();
-        _autoUnlockSeq++;
         PasswordInput.Password = "";
         LockEntryAnimation.Stop();
         ForgotHintBreathing.Stop();
+        WindowsHelloBreathing.Stop();
         UnlockView.Visibility = Visibility.Collapsed;
         LockedView.Visibility = Visibility.Visible;
         UpdateLockCountdown();
@@ -600,7 +648,7 @@ private void EnterLockedState()
 
 
 
-    private void ForgotPassword_Tapped(object sender, TappedRoutedEventArgs e)
+    private void ForgotPassword_Click(object sender, RoutedEventArgs e)
     {
         ShowForgotDialog();
     }
@@ -629,6 +677,9 @@ private void EnterLockedState()
         ForgotCd.Completed -= OnForgotCdCompleted;
         ForgotCd.Completed += OnForgotCdCompleted;
         ForgotCd.Start(Motion.CooldownSeconds);
+
+        ForgotPhraseBox.Focus(FocusState.Programmatic);
+        ForgotPhraseBox.SelectAll();
     }
 
     private void OnForgotCdCompleted()
@@ -662,6 +713,8 @@ private void EnterLockedState()
             ForgotPhraseBox.Text = "";
             _forgotCdReady = false;
             _forgotAnimating = false;
+
+            ForgotPasswordText.Focus(FocusState.Programmatic);
         });
     }
 
@@ -681,10 +734,11 @@ private void EnterLockedState()
         if (_forgotConfirming) return;
         if (_verifying) return;
 
-        if (!Services.DestructiveConfirm.Matches(ForgotPhraseBox.Text, App.GetString("Lock_Forgot_Phrase"))) return;
+        if (!_forgotCdReady || !ForgotConfirmButton.IsEnabled
+            || !Services.DestructiveConfirm.Matches(ForgotPhraseBox.Text, App.GetString("Lock_Forgot_Phrase"))) return;
         _forgotConfirming = true;
         _verifying = true;
-        _autoUnlockSeq++;
+        _autoUnlockCts?.Cancel();
         try
         {
 
@@ -702,8 +756,19 @@ private void EnterLockedState()
             PasswordService.DeleteLockout();
             WindowsHelloService.Disable();
             Services.StickySync.ClearAllNotes();
-            Services.AutoBackupService.ClearAll();
+
+
+
+
+
+            var (snapshotsDeleted, snapshotsFailed) = Services.AutoBackupService.ClearAll();
             Services.SyncService.MarkRestorePendingConfirmOrWarn("forgot-password wipe");
+            if (snapshotsFailed > 0)
+            {
+
+                Services.CrashLogger.LogNote("ForgotWipe", $"snapshot clear incomplete: deleted={snapshotsDeleted} failed={snapshotsFailed}");
+                App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+            }
             HideForgotDialog();
             PlayExitAnimation();
         }

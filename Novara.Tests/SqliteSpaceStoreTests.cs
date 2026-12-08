@@ -235,6 +235,87 @@ public class SqliteSpaceStoreTests : IDisposable
         Assert.NotNull(device.LastSeenAt);
     }
 
+    [Fact]
+    public void Sqlite_TouchDevice_OnMissingDevice_ThrowsSpaceGone()
+    {
+
+
+
+        var store = new SqliteSpaceStore(_dir);
+        store.SaveSpace(new SpaceRecord { SpaceId = "touch-sp", Name = "s" });
+        store.SaveDevice("touch-sp", new DeviceRecord { DeviceId = "d1", Name = "pc", TokenHash = "h1" });
+
+        store.TouchDevice("touch-sp", "d1", DateTime.UtcNow);
+        Assert.NotNull(store.GetDevice("touch-sp", "d1")!.LastSeenAt);
+
+        Assert.Throws<SpaceGoneException>(() => store.TouchDevice("touch-sp", "ghost", DateTime.UtcNow));
+    }
+
+    [Fact]
+    public void Sqlite_UpdateSpace_MapsCorruptRowToSpaceStoreException()
+    {
+
+
+
+        const string spaceId = "sp-upd-corrupt";
+        var sqlite = new SqliteSpaceStore(_dir);
+        sqlite.SaveSpace(new SpaceRecord { SpaceId = spaceId, Name = "s" });
+
+        using (var cn = new Microsoft.Data.Sqlite.SqliteConnection(
+                   $"Data Source={Path.Combine(_dir, "novara-sync.db")};Pooling=False"))
+        {
+            cn.Open();
+            using var cmd = cn.CreateCommand();
+            cmd.CommandText = "UPDATE spaces SET created_at = 'not-a-time' WHERE space_id = $id;";
+            cmd.Parameters.AddWithValue("$id", spaceId);
+            cmd.ExecuteNonQuery();
+        }
+
+        Assert.Throws<SpaceStoreException>(() => sqlite.UpdateSpace(spaceId, s => s.Name = "renamed"));
+    }
+
+    [Fact]
+    public void FileStore_GetVersions_ThrowsWhenVersionsFileMissingButCurrentVersionAdvanced()
+    {
+
+
+
+        var store = new FileSpaceStore(_dir);
+        store.SaveSpace(new SpaceRecord { SpaceId = "lost-vers", Name = "s", CurrentVersion = 3 });
+        Assert.Throws<SpaceStoreException>(() => store.GetVersions("lost-vers"));
+
+
+        store.SaveSpace(new SpaceRecord { SpaceId = "fresh-vers", Name = "s" });
+        Assert.Empty(store.GetVersions("fresh-vers"));
+    }
+
+    [Fact]
+    public void FileStore_GetSpace_RejectsACaseVariantId()
+    {
+
+
+
+        var store = new FileSpaceStore(_dir);
+        store.SaveSpace(new SpaceRecord { SpaceId = "case-id", Name = "s" });
+
+        Assert.NotNull(store.GetSpace("case-id"));
+        Assert.Null(store.GetSpace("CASE-ID"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BothBackends_WriteChunk_RejectsAnUnsafeChunkId(bool file)
+    {
+
+
+        ISpaceStore store = file ? new FileSpaceStore(_dir) : new SqliteSpaceStore(_dir);
+        store.SaveSpace(new SpaceRecord { SpaceId = "chunk-sp", Name = "s" });
+
+        Assert.Throws<SpaceStoreException>(() => store.WriteChunk("chunk-sp", "../escape", new byte[] { 1 }));
+        Assert.Throws<SpaceStoreException>(() => store.WriteChunk("chunk-sp", "not-a-64-hex-id", new byte[] { 1 }));
+    }
+
 
 
     [Fact]

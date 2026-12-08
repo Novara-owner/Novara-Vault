@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:app="using:Novara"
+    xmlns:controls="using:Novara.Controls"
     xmlns:local="using:Novara.Pages"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
@@ -508,8 +509,9 @@
                             Style="{StaticResource NovaraPrimaryButtonStyle}"
                             Grid.Row="4"
                             Margin="0,20,0,0"
+                            Width="160"
                             Height="40"
-                            HorizontalAlignment="Stretch"
+                            HorizontalAlignment="Center"
                             CornerRadius="10"
                             FontSize="14"
                             FontWeight="Medium"
@@ -727,6 +729,12 @@
                                             </Viewbox>
                                         </Button>
                                     </Grid>
+                                    <TextBlock x:Name="FormField4Hint" Grid.Row="2"
+                                               Margin="0,6,0,0"
+                                               FontSize="11"
+                                               TextWrapping="Wrap"
+                                               Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                               Visibility="Collapsed" />
                                 </Grid>
                                 <Grid Grid.Row="4" Margin="0,12,0,0" x:Name="FormField5Section" Visibility="Collapsed">
                                     <Grid.RowDefinitions>
@@ -934,8 +942,9 @@
                             Style="{StaticResource NovaraPrimaryButtonStyle}"
                             Grid.Row="4"
                             Margin="0,20,0,0"
+                            Width="160"
                             Height="40"
-                            HorizontalAlignment="Stretch"
+                            HorizontalAlignment="Center"
                             CornerRadius="10"
                             FontSize="14"
                             FontWeight="Medium"
@@ -1079,8 +1088,9 @@
                             Style="{StaticResource NovaraPrimaryButtonStyle}"
                             Grid.Row="2"
                             Margin="0,20,0,0"
+                            Width="160"
                             Height="40"
-                            HorizontalAlignment="Stretch"
+                            HorizontalAlignment="Center"
                             CornerRadius="10"
                             FontSize="14"
                             FontWeight="Medium"
@@ -1170,13 +1180,241 @@
                     <Grid Grid.Row="3" Margin="0,24,0,0">
                         <Button x:Name="ApiCheckAdvancedButton"
                                 HorizontalAlignment="Center"
-                                Width="140" Height="40"
+                                Width="160" Height="40"
                                 Style="{StaticResource NovaraOutlineButtonStyle}"
                                 CornerRadius="10"
                                 FontSize="14"
                                 Visibility="Collapsed"
                                 Click="ApiCheckAdvancedButton_Click">
                             <TextBlock Text="{x:Bind app:App.GetString(\'Memo_Api_AdvancedButton\')}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Button>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <Grid x:Name="ModelManageOverlay"
+              Visibility="Collapsed"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch">
+            <Grid x:Name="ModelManageScrim"
+                  Background="#2E000000"
+                  Tapped="ModelManageScrim_Tapped" />
+            <Border x:Name="ModelManageDialog"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Width="480"
+                    MaxHeight="560"
+                    CornerRadius="24"
+                    Background="{ThemeResource AppDialogBgBrush}"
+                    BorderBrush="{ThemeResource AppDialogBorderBrush}"
+                    BorderThickness="1"
+                    Opacity="0">
+                <Border.RenderTransform>
+                    <CompositeTransform x:Name="ModelManageDialogTransform"
+                                        ScaleX="0.92" ScaleY="0.92" TranslateY="20" />
+                </Border.RenderTransform>
+                <Grid Padding="28,24">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0">
+                        <TextBlock x:Name="ModelManageTitle"
+                                   HorizontalAlignment="Left"
+                                   VerticalAlignment="Center"
+                                   FontSize="18"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource AppPrimaryButtonBrush}" />
+                        <Button Tag="Common_Button_Close" x:Name="ModelManageCloseButton"
+                                Style="{StaticResource NovaraIconButtonStyle}"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Width="28" Height="28"
+                                Click="ModelManageCloseButton_Click">
+                            <Path Data="M278.528 278.528L745.472 745.472M745.472 278.528L278.528 745.472"
+                                  Stroke="{ThemeResource IconForegroundBrush}"
+                                  StrokeThickness="1.8"
+                                  Stretch="Uniform"
+                                  Width="16" Height="16" />
+                        </Button>
+                    </Grid>
+                    <TextBlock x:Name="ModelManageOfficialHintText"
+                               Grid.Row="1"
+                               Margin="0,8,0,0"
+                               FontSize="11"
+                               Foreground="{ThemeResource AppTextTertiaryBrush}"
+                               TextWrapping="Wrap"
+                               LineHeight="16" />
+                    <TextBlock x:Name="ModelManageStatusText"
+                               Grid.Row="2"
+                               Margin="0,8,0,0"
+                               Height="18"
+                               FontSize="11"
+                               Foreground="{ThemeResource AppTextTertiaryBrush}"
+                               TextWrapping="Wrap"
+                               Visibility="Collapsed" />
+                    <Grid Grid.Row="3" Margin="0,12,0,0">
+                        <ScrollViewer x:Name="ModelManageOfficialScroll"
+                                      MaxHeight="320"
+                                      VerticalScrollBarVisibility="Auto"
+                                      VerticalScrollMode="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      HorizontalScrollMode="Disabled">
+                            <StackPanel x:Name="ModelManageOfficialPanel" Spacing="6" />
+                        </ScrollViewer>
+                        <TextBlock x:Name="ModelManageOfficialEmptyText"
+                                   FontSize="12"
+                                   Foreground="{ThemeResource AppTextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   LineHeight="18"
+                                   Visibility="Collapsed" />
+                    </Grid>
+                    <Grid Grid.Row="4" Margin="0,20,0,0">
+                        <Button x:Name="ModelManageCustomButton"
+                                HorizontalAlignment="Left"
+                                Width="160" Height="40"
+                                Style="{StaticResource NovaraOutlineButtonStyle}"
+                                CornerRadius="10"
+                                FontSize="14"
+                                Click="ModelManageCustomButton_Click">
+                            <TextBlock x:Name="ModelManageCustomText" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Button>
+                        <Button x:Name="ModelManageCloseTextButton"
+                                HorizontalAlignment="Right"
+                                Width="160" Height="40"
+                                Style="{StaticResource NovaraPrimaryButtonStyle}"
+                                CornerRadius="10"
+                                FontSize="14"
+                                Click="ModelManageCloseButton_Click">
+                            <TextBlock x:Name="ModelManageCloseText" FontWeight="Medium" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Button>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <Grid x:Name="ModelCustomOverlay"
+              Visibility="Collapsed"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch">
+            <Grid x:Name="ModelCustomScrim"
+                  Background="#2E000000"
+                  Tapped="ModelCustomScrim_Tapped" />
+            <Border x:Name="ModelCustomDialog"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Width="480"
+                    MaxHeight="560"
+                    CornerRadius="24"
+                    Background="{ThemeResource AppDialogBgBrush}"
+                    BorderBrush="{ThemeResource AppDialogBorderBrush}"
+                    BorderThickness="1"
+                    Opacity="0">
+                <Border.RenderTransform>
+                    <CompositeTransform x:Name="ModelCustomDialogTransform"
+                                        ScaleX="0.92" ScaleY="0.92" TranslateY="20" />
+                </Border.RenderTransform>
+                <Grid Padding="28,24">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0">
+                        <TextBlock x:Name="ModelCustomTitle"
+                                   HorizontalAlignment="Left"
+                                   VerticalAlignment="Center"
+                                   FontSize="18"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource AppPrimaryButtonBrush}" />
+                        <Button Tag="Common_Button_Close" x:Name="ModelCustomCloseButton"
+                                Style="{StaticResource NovaraIconButtonStyle}"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Width="28" Height="28"
+                                Click="ModelCustomCloseButton_Click">
+                            <Path Data="M278.528 278.528L745.472 745.472M745.472 278.528L278.528 745.472"
+                                  Stroke="{ThemeResource IconForegroundBrush}"
+                                  StrokeThickness="1.8"
+                                  Stretch="Uniform"
+                                  Width="16" Height="16" />
+                        </Button>
+                    </Grid>
+                    <TextBlock x:Name="ModelCustomHintText"
+                               Grid.Row="1"
+                               Margin="0,10,0,0"
+                               FontSize="11"
+                               Foreground="{ThemeResource AppTextTertiaryBrush}"
+                               TextWrapping="Wrap"
+                               LineHeight="16" />
+                    <ScrollViewer Grid.Row="2"
+                                  Margin="0,14,0,0"
+                                  MaxHeight="280"
+                                  VerticalScrollBarVisibility="Auto"
+                                  VerticalScrollMode="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  HorizontalScrollMode="Disabled">
+                        <StackPanel x:Name="ModelCustomRowsPanel" Spacing="8" />
+                    </ScrollViewer>
+                    <TextBox x:Name="ModelCustomAddTextBox"
+                             Grid.Row="3"
+                             Margin="0,14,0,0"
+                             Style="{StaticResource NovaraTextBoxStyle}"
+                             MaxLength="500"
+                             MinHeight="36" />
+                    <Button x:Name="ModelCustomAddButton"
+                            Grid.Row="4"
+                            Margin="0,12,0,0"
+                            Height="40"
+                            Style="{StaticResource NovaraCardActionButtonStyle}"
+                            HorizontalAlignment="Stretch"
+                            Background="Transparent"
+                            Foreground="{ThemeResource AppTextTertiaryBrush}"
+                            BorderBrush="{ThemeResource AppPrimaryButtonBrush}"
+                            BorderThickness="1"
+                            CornerRadius="20"
+                            FontSize="13"
+                            FontWeight="Normal"
+                            Click="ModelCustomAddButton_Click">
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="6"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Center">
+                            <Viewbox Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" Opacity="0.6" Margin="0,1,0,0">
+                                <PathIcon Data="M278.9376 552.5504h192.512v192.512c0 5.597867 4.573867 10.171733 10.171733 10.171733h60.757334a10.171733 10.171733 0 0 0 10.171733-10.171733v-192.512h192.512a10.171733 10.171733 0 0 0 10.171733-10.171733v-60.757334a10.171733 10.171733 0 0 0-10.171733-10.171733h-192.512v-192.512a10.171733 10.171733 0 0 0-10.171733-10.171733h-60.757334a10.171733 10.171733 0 0 0-10.171733 10.171733v192.512h-192.512a10.171733 10.171733 0 0 0-10.171733 10.171733v60.757334c0 5.597867 4.573867 10.171733 10.171733 10.171733z M978.1248 5.3248H45.8752a40.482133 40.482133 0 0 0-40.5504 40.5504v932.2496c0 22.459733 18.090667 40.5504 40.5504 40.5504h932.2496a40.482133 40.482133 0 0 0 40.5504-40.5504V45.8752a40.482133 40.482133 0 0 0-40.5504-40.5504z m-50.653867 922.146133H96.529067V96.529067h830.941866v830.941866z"
+                                          Foreground="{ThemeResource IconForegroundBrush}" />
+                            </Viewbox>
+                            <TextBlock x:Name="ModelCustomAddText" FontSize="13" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Grid Grid.Row="5" Margin="0,20,0,0">
+                        <Button x:Name="ModelCustomCancelButton"
+                                HorizontalAlignment="Left"
+                                Width="160" Height="40"
+                                Style="{StaticResource NovaraOutlineButtonStyle}"
+                                CornerRadius="10"
+                                FontSize="14"
+                                Click="ModelCustomCancelButton_Click">
+                            <TextBlock x:Name="ModelCustomCancelText" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Button>
+                        <Button x:Name="ModelCustomSaveButton"
+                                HorizontalAlignment="Right"
+                                Width="160" Height="40"
+                                Style="{StaticResource NovaraPrimaryButtonStyle}"
+                                CornerRadius="10"
+                                FontSize="14"
+                                Click="ModelCustomSaveButton_Click">
+                            <TextBlock x:Name="ModelCustomSaveText" FontWeight="Medium" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
                     </Grid>
                 </Grid>
@@ -1260,7 +1498,7 @@
                     <Grid Grid.Row="4" Margin="0,20,0,0">
                         <Button x:Name="ApiRetryButton"
                                 HorizontalAlignment="Left"
-                                Width="120" Height="40"
+                                Width="160" Height="40"
                                 Style="{StaticResource NovaraPrimaryButtonStyle}"
                                 CornerRadius="10"
                                 FontSize="14"
@@ -1269,7 +1507,7 @@
                         </Button>
                         <Button x:Name="ApiCancelButton"
                                 HorizontalAlignment="Right"
-                                Width="120" Height="40"
+                                Width="160" Height="40"
                                 Style="{StaticResource NovaraOutlineButtonStyle}"
                                 CornerRadius="10"
                                 FontSize="14"
@@ -1385,6 +1623,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <Grid Grid.Row="0">
                         <TextBlock Text="{x:Bind app:App.GetString(\'Memo_ApiConfirm_Title\')}"
@@ -1414,10 +1653,41 @@
                                TextWrapping="Wrap"
                                LineHeight="20"
                                Margin="0,16,0,0" />
-                    <Grid Grid.Row="2" Margin="0,20,0,0">
+                    <StackPanel x:Name="ApiConfirmModelSection"
+                                Grid.Row="2"
+                                Margin="0,16,0,0"
+                                Spacing="6">
+                        <TextBlock x:Name="ApiConfirmModelTitle"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource AppTextPrimaryBrush}" />
+                        <TextBlock x:Name="ApiConfirmModelStatus"
+                                   FontSize="11"
+                                   Foreground="{ThemeResource AppTextTertiaryBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="16"
+                                   Visibility="Collapsed" />
+                        <ScrollViewer x:Name="ApiConfirmModelScroll"
+                                      MaxHeight="150"
+                                      VerticalScrollBarVisibility="Auto"
+                                      VerticalScrollMode="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      HorizontalScrollMode="Disabled">
+                            <controls:WrapPanel x:Name="ApiConfirmModelChipsPanel"
+                                                HorizontalSpacing="8"
+                                                VerticalSpacing="8" />
+                        </ScrollViewer>
+                        <TextBlock x:Name="ApiConfirmModelEmptyText"
+                                   FontSize="11"
+                                   Foreground="{ThemeResource AppTextTertiaryBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="16"
+                                   Visibility="Collapsed" />
+                    </StackPanel>
+                    <Grid Grid.Row="3" Margin="0,20,0,0">
                         <Button x:Name="ApiConfirmCancelButton"
                                 HorizontalAlignment="Left"
-                                Width="120" Height="40"
+                                Width="160" Height="40"
                                 Style="{StaticResource NovaraOutlineButtonStyle}"
                                 CornerRadius="10"
                                 FontSize="14"
@@ -1426,7 +1696,7 @@
                         </Button>
                         <Button x:Name="ApiConfirmProceedButton"
                                 HorizontalAlignment="Right"
-                                Width="120" Height="40"
+                                Width="160" Height="40"
                                 Style="{StaticResource NovaraPrimaryButtonStyle}"
                                 CornerRadius="10"
                                 FontSize="14"
@@ -1467,6 +1737,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <Grid Grid.Row="0">
                         <TextBlock Text="{x:Bind app:App.GetString(\'Memo_RelayProbe_Title\')}"
@@ -1500,26 +1771,38 @@
                                    Foreground="{ThemeResource AppTextSecondaryBrush}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
-                    <StackPanel Grid.Row="2" Margin="0,20,0,0" Spacing="8">
+                    <TextBlock x:Name="RelayProbeDatasetStatusText"
+                               Grid.Row="2" Margin="0,16,0,0"
+                               FontSize="12"
+                               Foreground="{ThemeResource AppTextSecondaryBrush}"
+                               TextWrapping="Wrap" LineHeight="17" />
+                    <StackPanel Grid.Row="3" Margin="0,20,0,0" Spacing="8">
                         <TextBlock Text="{x:Bind app:App.GetString(\'Memo_RelayProbe_Disclaimer\')}"
                                    FontSize="11"
                                    Foreground="{ThemeResource AppTextTertiaryBrush}"
                                    TextWrapping="Wrap" LineHeight="16" />
-                        <TextBlock x:Name="RelayProbeDisclaimer2Text"
-                                   FontSize="11"
-                                   Foreground="{ThemeResource AppTextTertiaryBrush}"
-                                   TextWrapping="Wrap" LineHeight="16" />
                     </StackPanel>
-                    <Grid Grid.Row="3" Margin="0,24,0,0">
-                        <Button x:Name="RelayProbeLoadDatasetButton"
+                    <StackPanel x:Name="RelayProbeDatasetSwitchPanel" Grid.Row="4" Margin="0,24,0,0"
+                                Orientation="Horizontal" HorizontalAlignment="Center" Spacing="12">
+                        <Button x:Name="RelayProbeSwitchOfficialButton"
                                 HorizontalAlignment="Center"
-                                Width="200" Height="40"
+                                Width="220" Height="40"
                                 Style="{StaticResource NovaraOutlineButtonStyle}"
                                 CornerRadius="10"
-                                Click="RelayProbeLoadDatasetButton_Click">
-                            <TextBlock Text="{x:Bind app:App.GetString(\'Memo_RelayProbe_LoadDataset\')}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                Visibility="Collapsed"
+                                Click="RelayProbeSwitchOfficialButton_Click">
+                            <TextBlock Text="{x:Bind app:App.GetString(\'Memo_RelayProbe_SwitchOfficial\')}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
-                    </Grid>
+                        <Button x:Name="RelayProbeSwitchBackButton"
+                                HorizontalAlignment="Center"
+                                Width="220" Height="40"
+                                Style="{StaticResource NovaraOutlineButtonStyle}"
+                                CornerRadius="10"
+                                Visibility="Collapsed"
+                                Click="RelayProbeSwitchBackButton_Click">
+                            <TextBlock Text="{x:Bind app:App.GetString(\'Memo_RelayProbe_SwitchBackCustom\')}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Button>
+                    </StackPanel>
                 </Grid>
             </Border>
         </Grid>
@@ -1622,9 +1905,17 @@
                                    TextWrapping="Wrap" LineHeight="16" />
                     </StackPanel>
                     <Grid Grid.Row="4" Margin="0,24,0,0">
+                        <Button x:Name="RelayProbeLoadDatasetButton"
+                                HorizontalAlignment="Left"
+                                Width="160" Height="40"
+                                Style="{StaticResource NovaraOutlineButtonStyle}"
+                                CornerRadius="10"
+                                Click="RelayProbeLoadDatasetButton_Click">
+                            <TextBlock Text="{x:Bind app:App.GetString(\'Memo_RelayProbe_LoadDataset\')}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Button>
                         <Button x:Name="RelayProbeRetestButton"
-                                HorizontalAlignment="Center"
-                                Width="200" Height="40"
+                                HorizontalAlignment="Right"
+                                Width="160" Height="40"
                                 Style="{StaticResource NovaraPrimaryButtonStyle}"
                                 CornerRadius="10"
                                 FontSize="14"
@@ -1689,7 +1980,7 @@
                     <Grid Grid.Row="2" Margin="0,20,0,0">
                         <Button x:Name="ApiProbeHistoryClearButton"
                                 HorizontalAlignment="Left"
-                                Width="140" Height="40"
+                                Width="160" Height="40"
                                 Style="{StaticResource NovaraOutlineButtonStyle}"
                                 CornerRadius="10"
                                 FontSize="14"
@@ -1698,7 +1989,7 @@
                         </Button>
                         <Button x:Name="ApiProbeHistoryDismissButton"
                                 HorizontalAlignment="Right"
-                                Width="140" Height="40"
+                                Width="160" Height="40"
                                 Style="{StaticResource NovaraPrimaryButtonStyle}"
                                 CornerRadius="10"
                                 FontSize="14"
@@ -1792,13 +2083,13 @@
                         </StackPanel>
                     </StackPanel>
                     <Grid Grid.Row="5" Margin="0,8,0,0">
-                        <Button HorizontalAlignment="Left" Width="190" Height="40"
+                        <Button HorizontalAlignment="Left" Width="160" Height="40"
                                 Style="{StaticResource NovaraOutlineButtonStyle}"
                                 CornerRadius="10" FontSize="14"
                                 Click="GenCancel_Click">
                             <TextBlock x:Name="GenCancelText" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
-                        <Button HorizontalAlignment="Right" Width="190" Height="40"
+                        <Button HorizontalAlignment="Right" Width="160" Height="40"
                                 Style="{StaticResource NovaraPrimaryButtonStyle}"
                                 CornerRadius="10" FontSize="14"
                                 Click="GenFill_Click">

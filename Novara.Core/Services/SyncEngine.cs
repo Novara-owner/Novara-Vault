@@ -162,7 +162,7 @@ public static class SyncEngine
 
 
                     if (v5 && await RemoteIsManifestAsync(api, ct).ConfigureAwait(false))
-                        return await ConflictV5Async(store, state, spaceKeyBase64, api, remoteVersion, utcNow, ct).ConfigureAwait(false);
+                        return await ConflictV5Async(store, state, spaceKeyBase64, api, utcNow, ct).ConfigureAwait(false);
 
 
 
@@ -362,7 +362,7 @@ public static class SyncEngine
 
 
     private static async Task<SyncRoundOutcome> ConflictV5Async(NovaraStore store, SyncState state, string spaceKeyBase64,
-        SyncApiClient api, long remoteVersion, DateTime utcNow, CancellationToken ct)
+        SyncApiClient api, DateTime utcNow, CancellationToken ct)
     {
         var localStable = StableJson.SerializeToUtf8BytesStable(
             SyncFieldPolicy.CloneForSync(store.Database), SyncPayloadApplier.SyncJsonOptions)
@@ -371,6 +371,16 @@ public static class SyncEngine
 
         var download = await api.GetDataAsync(0, ct).ConfigureAwait(false);
         if (!download.Success) return FromApiFailure(download);
+
+
+
+
+        if (download.Value!.Version < state.LastSeenVersion)
+            return new SyncRoundOutcome(SyncRoundStatus.RollbackRejected,
+                "the downloaded version is older than this device has already seen",
+                state.BaseVersion, download.Value.Version);
+
+        var serverVersion = download.Value.Version;
 
         byte[] container;
         try
@@ -405,10 +415,10 @@ public static class SyncEngine
             SyncFieldPolicy.CloneForSync(store.Database), SyncPayloadApplier.SyncJsonOptions);
         if (currentStable is null || !currentStable.AsSpan().SequenceEqual(localStable))
         {
-            SyncStateUpdater.ObserveVersion(state, remoteVersion);
+            SyncStateUpdater.ObserveVersion(state, serverVersion);
             return new SyncRoundOutcome(SyncRoundStatus.Conflict,
                 "the local database changed while downloading the remote manifest",
-                state.BaseVersion, remoteVersion);
+                state.BaseVersion, serverVersion);
         }
 
         var identical = manifest.Partitions.All(kvp =>
@@ -418,14 +428,14 @@ public static class SyncEngine
         {
 
 
-            SyncStateUpdater.AfterPull(state, remoteVersion,
+            SyncStateUpdater.AfterPull(state, serverVersion,
                 SyncEnvelopeCodec.HashPayload(localStable), utcNow);
             state.ServerManifestPartitions = new Dictionary<string, string>(manifest.Partitions, StringComparer.Ordinal);
             return new SyncRoundOutcome(SyncRoundStatus.AutoRebased,
-                "partition pids identical - payloads match", state.BaseVersion, remoteVersion);
+                "partition pids identical - payloads match", state.BaseVersion, serverVersion);
         }
-        SyncStateUpdater.ObserveVersion(state, remoteVersion);
-        return new SyncRoundOutcome(SyncRoundStatus.Conflict, "", state.BaseVersion, remoteVersion);
+        SyncStateUpdater.ObserveVersion(state, serverVersion);
+        return new SyncRoundOutcome(SyncRoundStatus.Conflict, "", state.BaseVersion, serverVersion);
     }
 
 
@@ -465,6 +475,11 @@ public static class SyncEngine
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(api);
+
+
+
+
+        if (!state.Enabled) return new SyncRoundOutcome(SyncRoundStatus.Disabled, "sync is off");
 
         if (!SyncKeyWrap.IsWellFormedSpaceKey(spaceKeyBase64))
             return new SyncRoundOutcome(SyncRoundStatus.WaitUnlocked, "the space key is not available yet");
@@ -512,6 +527,17 @@ public static class SyncEngine
         DateTime utcNow,
         CancellationToken ct = default)
     {
+
+
+
+
+        byte[]? localStableBeforeDownload = null;
+        try
+        {
+            localStableBeforeDownload = StableJson.SerializeToUtf8BytesStable(
+                SyncFieldPolicy.CloneForSync(store.Database), SyncPayloadApplier.SyncJsonOptions);
+        }
+        catch {  }
         var download = await api.GetDataAsync(0, ct).ConfigureAwait(false);
         if (!download.Success) return FromApiFailure(download);
 
@@ -645,6 +671,16 @@ public static class SyncEngine
         else
         {
 
+
+
+            if (localStableBeforeDownload is not null)
+            {
+                var currentStable = StableJson.SerializeToUtf8BytesStable(
+                    SyncFieldPolicy.CloneForSync(store.Database), SyncPayloadApplier.SyncJsonOptions);
+                if (currentStable is null || !currentStable.AsSpan().SequenceEqual(localStableBeforeDownload))
+                    return new SyncRoundOutcome(SyncRoundStatus.Error, "the local database changed during the pull",
+                        state.BaseVersion, download.Value.Version);
+            }
             var applied = SyncPayloadApplier.ApplyEnvelope(store, download.Value.Json, spaceKeyBase64);
             if (!applied.Success)
                 return new SyncRoundOutcome(SyncRoundStatus.Error, applied.Message, state.BaseVersion, download.Value.Version);

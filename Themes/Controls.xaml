@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <Style x:Key="NovaraIconButtonStyle" TargetType="Button">
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="CornerRadius" Value="8" />
@@ -46,6 +47,44 @@
                                         <DoubleAnimation Storyboard.TargetName="PressScale" Storyboard.TargetProperty="ScaleY" To="0.97" Duration="0:0:0.1" />
                                     </Storyboard>
                                 </VisualState>
+
+                                <VisualState x:Name="Disabled">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.4" Duration="0:0:0.1" />
+                                    </Storyboard>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+
+
+    <Style x:Key="NovaraLaunchButtonStyle" TargetType="Button">
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+
+
+
+                    <Grid x:Name="LaunchRoot">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="Disabled">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="LaunchRoot" Storyboard.TargetProperty="Opacity" To="0.4" Duration="0:0:0.1" />
+                                    </Storyboard>
+                                </VisualState>
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
                         <ContentPresenter Content="{TemplateBinding Content}"
@@ -59,6 +98,7 @@
 
 
     <Style x:Key="NovaraCardActionButtonStyle" TargetType="Button">
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="{ThemeResource AppBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -109,6 +149,12 @@
                                         </ObjectAnimationUsingKeyFrames>
                                         <DoubleAnimation Storyboard.TargetName="PressScale" Storyboard.TargetProperty="ScaleX" To="0.97" Duration="0:0:0.1" />
                                         <DoubleAnimation Storyboard.TargetName="PressScale" Storyboard.TargetProperty="ScaleY" To="0.97" Duration="0:0:0.1" />
+                                    </Storyboard>
+                                </VisualState>
+
+                                <VisualState x:Name="Disabled">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.4" Duration="0:0:0.1" />
                                     </Storyboard>
                                 </VisualState>
                             </VisualStateGroup>
@@ -124,6 +170,7 @@
 
 
     <Style x:Key="NovaraCardActionButtonDangerStyle" TargetType="Button">
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="{ThemeResource AppBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -171,6 +218,12 @@
                                         <DoubleAnimation Storyboard.TargetName="PressScale" Storyboard.TargetProperty="ScaleY" To="0.97" Duration="0:0:0.1" />
                                     </Storyboard>
                                 </VisualState>
+
+                                <VisualState x:Name="Disabled">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.4" Duration="0:0:0.1" />
+                                    </Storyboard>
+                                </VisualState>
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
                         <ContentPresenter Content="{TemplateBinding Content}"
@@ -183,6 +236,7 @@
 
     
     <Style x:Key="NovaraOutlineButtonStyle" TargetType="Button">
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{ThemeResource AppTextPrimaryBrush}" />
         <Setter Property="BorderBrush" Value="{ThemeResource AppBorderBrush}" />
@@ -244,6 +298,12 @@
                                         <DoubleAnimation Storyboard.TargetName="PressScale" Storyboard.TargetProperty="ScaleY" To="0.97" Duration="0:0:0.1" />
                                     </Storyboard>
                                 </VisualState>
+
+                                <VisualState x:Name="Disabled">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.4" Duration="0:0:0.1" />
+                                    </Storyboard>
+                                </VisualState>
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
                         <ContentPresenter Content="{TemplateBinding Content}"
@@ -255,6 +315,7 @@
     </Style>
 
 <Style x:Key="NovaraPrimaryButtonStyle" TargetType="Button">
+    <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Background" Value="{ThemeResource AppPrimaryButtonBrush}" />
         <Setter Property="Foreground" Value="#FFFFFFFF" />
         <Setter Property="Template">
@@ -322,7 +383,70 @@
         </Setter>
     </Style>
 
+<Style x:Key="NovaraChipToggleStyle" TargetType="ToggleButton">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{ThemeResource AppTextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Template">
+        <Setter.Value>
+            <ControlTemplate TargetType="ToggleButton">
+
+
+                <Border x:Name="ChipRoot"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}">
+                    <ContentPresenter x:Name="ChipContent"
+                                      Content="{TemplateBinding Content}"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Foreground="{TemplateBinding Foreground}" />
+                </Border>
+            </ControlTemplate>
+        </Setter.Value>
+    </Setter>
+</Style>
+
+
+<Style x:Key="NovaraFlatIconButtonStyle" TargetType="Button">
+    <Setter Property="UseSystemFocusVisuals" Value="False" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Template">
+        <Setter.Value>
+            <ControlTemplate TargetType="Button">
+
+                <Grid x:Name="FlatIconRoot" Background="Transparent">
+
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal" />
+                            <VisualState x:Name="Disabled">
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="FlatIconRoot" Storyboard.TargetProperty="Opacity" To="0.4" Duration="0:0:0.1" />
+                                </Storyboard>
+                            </VisualState>
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <ContentPresenter Content="{TemplateBinding Content}"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center" />
+                </Grid>
+            </ControlTemplate>
+        </Setter.Value>
+    </Setter>
+</Style>
+
     <Style x:Key="NovaraTextBoxStyle" TargetType="TextBox">
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Background" Value="{ThemeResource AppSurfaceOverlayBrush}" />
         <Setter Property="Foreground" Value="{ThemeResource AppTextPrimaryBrush}" />
         <Setter Property="BorderBrush" Value="{ThemeResource AppBorderBrush}" />
@@ -569,6 +693,7 @@
 
 
     <Style x:Key="NovaraDangerButtonStyle" TargetType="Button">
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Background" Value="{ThemeResource AppDangerBrush}" />
         <Setter Property="Foreground" Value="#FFFFFFFF" />
         <Setter Property="BorderThickness" Value="0" />
@@ -628,6 +753,7 @@
     </Style>
 
     <Style x:Key="NovaraNavButtonStyle" TargetType="Button">
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="1" />
@@ -644,6 +770,18 @@
                       BorderBrush="{TemplateBinding BorderBrush}"
                       BorderThickness="{TemplateBinding BorderThickness}"
                       CornerRadius="{TemplateBinding CornerRadius}">
+
+
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="Disabled">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.4" Duration="0:0:0.1" />
+                                    </Storyboard>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
                         <ContentPresenter x:Name="ContentPresenter"
                                       Content="{TemplateBinding Content}"
                                       HorizontalAlignment="Center"
@@ -664,6 +802,7 @@
     </Style>
 
     <Style x:Key="NovaraSearchBoxStyle" TargetType="TextBox">
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{ThemeResource AppTextPrimaryBrush}" />
         <Setter Property="BorderThickness" Value="0" />
@@ -821,6 +960,7 @@
 
 
     <Style TargetType="CheckBox">
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Foreground" Value="{ThemeResource AppTextSecondaryBrush}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="MinWidth" Value="0" />
@@ -1406,6 +1546,7 @@
 
 
     <Style x:Key="NovaraTextButtonStyle" TargetType="Button">
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{ThemeResource AppPrimaryButtonBrush}" />
         <Setter Property="BorderThickness" Value="0" />
@@ -1469,6 +1610,7 @@
     </Style>
 
   <Style x:Key="NovaraSurfaceButtonStyle" TargetType="Button">
+      <Setter Property="UseSystemFocusVisuals" Value="False" />
     <Setter Property="Background" Value="{ThemeResource AppSurfaceBrush}" />
     <Setter Property="Foreground" Value="{ThemeResource AppTextPrimaryBrush}" />
     <Setter Property="BorderBrush" Value="Transparent" />
@@ -1527,6 +1669,12 @@
                     </ObjectAnimationUsingKeyFrames>
                     <DoubleAnimation Storyboard.TargetName="PressScale" Storyboard.TargetProperty="ScaleX" To="0.97" Duration="0:0:0.1" />
                     <DoubleAnimation Storyboard.TargetName="PressScale" Storyboard.TargetProperty="ScaleY" To="0.97" Duration="0:0:0.1" />
+                  </Storyboard>
+                </VisualState>
+
+                <VisualState x:Name="Disabled">
+                  <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.4" Duration="0:0:0.1" />
                   </Storyboard>
                 </VisualState>
               </VisualStateGroup>

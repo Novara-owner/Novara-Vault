@@ -477,6 +477,40 @@ public class SealImportTests
         }
     }
 
+
+
+
+
+
+    [Fact]
+    public async Task AFutureSealedAt_DoesNotRaiseObservedMaxAboveTheWallClock()
+    {
+        using var dir = new TempDir();
+        var target = NewSpace(dir, "target");
+
+        var store = new SealSpaceStore(target, FastKdf);
+        Assert.Equal(SealStoreOutcome.Ok, store.Initialize("Local-9-tunnel-42", null, out var localVmk));
+
+        try
+        {
+
+            var future = DateTimeOffset.UtcNow.AddYears(10).ToUnixTimeSeconds();
+            var bundle = BuildBundle(dir, "future", 1, 0x6B, sealedAtBase: future);
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            var result = await SealImport.RunAsync(bundle.Path, BundlePassword, target, localVmk);
+            Assert.Equal(SealImportStatus.Ok, result.Status);
+
+
+            var observedMax = SealIndex.Load(target.Index, localVmk).ObservedMaxUtc;
+            Assert.True(observedMax <= now, $"observedMax {observedMax} must not exceed now {now}");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(localVmk);
+        }
+    }
+
     [Fact]
     public async Task AnEmptyBundleImportsNothing()
     {
@@ -552,6 +586,51 @@ public class SealImportTests
         finally
         {
             CryptographicOperations.ZeroMemory(localVmk);
+        }
+    }
+
+
+
+
+
+    [Fact]
+    public async Task ConcurrentImportsIntoAFreshSpace_TheSecondIsRefusedNotRacing()
+    {
+        using var dir = new TempDir();
+        var bundle = BuildBundle(dir, "gate", 1, 0x6D);
+        var paths = new SealSpacePaths(Path.Combine(dir.Root, "gate-space"));
+
+
+
+        var first = new SealService(paths, new SealSpaceStore(paths, FastKdf));
+        var second = new SealService(paths, new SealSpaceStore(paths, FastKdf));
+
+        var t1 = Task.Run(() => first.ImportAsync(bundle.Path, BundlePassword, "Local-9-tunnel-42"));
+        await Task.Yield();
+        var t2 = Task.Run(() => second.ImportAsync(bundle.Path, BundlePassword, "Other-9-tunnel-42"));
+
+        var results = await Task.WhenAll(t1, t2);
+
+
+
+        Assert.True(results.Count(r => r.Status == SealServiceStatus.Ok) <= 1,
+            "at most one concurrent fresh-space import may succeed");
+
+        var store = new SealSpaceStore(paths, FastKdf);
+        Assert.True(store.Exists(), "the space must exist after the winning import");
+        var outcome = store.TryUnlock("Local-9-tunnel-42", out var vmk, out _);
+        if (outcome == SealStoreOutcome.Ok)
+        {
+            try
+            {
+
+                var items = SealIndex.Load(paths.Index, vmk).Items;
+                Assert.True(items.Count is 0 or 1);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(vmk);
+            }
         }
     }
 }

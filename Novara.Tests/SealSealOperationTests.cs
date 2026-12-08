@@ -495,5 +495,90 @@ public class SealSealOperationTests
         Assert.True(File.Exists(secondSource));
     }
 
+
+
+
+
+
+    private sealed class ThrowingSealIndexedPorts(SealSpacePaths paths, byte[] vmk) : ISealSealPorts
+    {
+        private readonly SealSealPorts _inner = new(paths, vmk);
+
+        public SealIndex Index => _inner.Index;
+        public SealJournal Journal => _inner.Journal;
+
+        public void AppendJournal(SealJournalRecord record)
+        {
+            if (record.Phase == SealJournalPhase.SealIndexed) throw new IOException("journal append refused");
+            _inner.AppendJournal(record);
+        }
+
+        public void RemoveJournal(string opId) => _inner.RemoveJournal(opId);
+        public void SaveIndex(SealIndex index) => _inner.SaveIndex(index);
+        public void MarkVerified(string itemId) => _inner.MarkVerified(itemId);
+        public bool DeleteSource(string path, bool isDirectory) => _inner.DeleteSource(path, isDirectory);
+    }
+
+    [Fact]
+    public async Task ASealIndexedJournalFailure_IsStillACommit_NotAFailure()
+    {
+        using var dir = new TempDir();
+        var paths = NewPaths(dir);
+        var source = WriteFile(dir, "committed.bin", [1, 2, 3, 4, 5]);
+
+        var operation = new SealSealOperation(paths, Vmk, new ThrowingSealIndexedPorts(paths, Vmk));
+        var result = Assert.Single(await operation.RunAsync([new SealRequest(source)]));
+
+
+        Assert.True(result.Committed);
+        Assert.True(result.SourceDeleted);
+        Assert.True(result.IndexUpdated);
+        Assert.Equal(SealSealError.None, result.Error);
+
+        Assert.False(File.Exists(source));
+        Assert.True(File.Exists(paths.ItemPath(result.ItemId)));
+        Assert.Single(SealIndex.Load(paths.Index, Vmk).Items);
+    }
+
+
+
+
+
+
+    private sealed class FullIndexPorts(SealSpacePaths paths, byte[] vmk) : ISealSealPorts
+    {
+        private readonly SealSealPorts _inner = new(paths, vmk);
+
+        public SealIndex Index => _inner.Index;
+        public SealJournal Journal => _inner.Journal;
+
+        public void AppendJournal(SealJournalRecord record) => _inner.AppendJournal(record);
+        public void RemoveJournal(string opId) => _inner.RemoveJournal(opId);
+
+        public void SaveIndex(SealIndex index)
+            => throw new SealCorruptException(SealCorruptReason.IndexFull);
+
+        public void MarkVerified(string itemId) => _inner.MarkVerified(itemId);
+        public bool DeleteSource(string path, bool isDirectory) => _inner.DeleteSource(path, isDirectory);
+    }
+
+    [Fact]
+    public async Task AFullIndexIsIndexFull_NotIndexFailed()
+    {
+        using var dir = new TempDir();
+        var paths = NewPaths(dir);
+        var source = WriteFile(dir, "one-too-many.bin", [1, 2, 3]);
+
+        var operation = new SealSealOperation(paths, Vmk, new FullIndexPorts(paths, Vmk));
+        var result = Assert.Single(await operation.RunAsync([new SealRequest(source)]));
+
+        Assert.Equal(SealSealError.IndexFull, result.Error);
+        Assert.False(result.Committed);
+        Assert.True(File.Exists(source));
+
+
+        Assert.Empty(SealIndex.Load(paths.Index, Vmk).Items);
+    }
+
     private static string DigestHex(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
 }

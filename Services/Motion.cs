@@ -13,6 +13,12 @@ public static class Motion
     public const int DlgOut = 180;
 
 
+    public const int EntranceFadeMs = 260;
+    public const int EntranceMoveMs = 300;
+
+    public const int LaunchHoverMs = 140;
+
+
 
 
     public const int CooldownSeconds = 30;

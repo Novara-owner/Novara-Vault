@@ -730,6 +730,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
 
 
 
+
     private void AttachCardHover(Border card)
     {
         if (App.GetBrush("AppBorderBrush") is not SolidColorBrush borderBrush) return;
@@ -764,7 +765,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
 
     private static void AnimateCardOffset(Border card, double to, int ms)
     {
-        if (!App.IsAnimationsEnabled || card.RenderTransform is not TranslateTransform t) return;
+        if (!App.IsAnimationsEnabled || !App.IsHoverLiftEnabled || card.RenderTransform is not TranslateTransform t) return;
         var a = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
         {
             To = to,
@@ -1257,9 +1258,8 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
             return;
         }
 
-        RefreshRecoveryEntriesOnly();
-        BuildRecoveryBanner();
-        PromptRecoveryOnce();
+
+        _ = RefreshRecoveryViewAsync();
     }
 
 
@@ -1304,7 +1304,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
             _recoveryPassInFlight = false;
         }
 
-        RefreshRecoveryEntriesOnly();
+        await RefreshRecoveryEntriesOnlyAsync();
         BuildRecoveryBanner();
         PromptRecoveryOnce();
     }
@@ -1317,7 +1317,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
         if (IsRecoveryBlocked) return;
 
         _recoveryPrompted = true;
-        ShowSealRecoveryDialog();
+        _ = ShowSealRecoveryDialogAsync();
     }
 
 
@@ -1392,7 +1392,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
         row.Children.Add(text);
 
         card.Child = row;
-        card.Tapped += (_, e) => { e.Handled = true; ShowSealRecoveryDialog(); };
+        card.Tapped += (_, e) => { e.Handled = true; _ = ShowSealRecoveryDialogAsync(); };
         AttachCardHover(card);
 
 
@@ -1461,7 +1461,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
 
 
 
-    public void ShowSealRecoveryDialog()
+    public async Task ShowSealRecoveryDialogAsync()
     {
         if (SealRecoveryOverlay.Visibility == Visibility.Visible) return;
         if (_takeInFlight || _destroyInFlight) return;
@@ -1469,7 +1469,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
 
         SealRecoveryTitle.Text = App.GetString("Seal_Rec_Title");
         SealRecoveryIntro.Text = App.GetString("Seal_Rec_Intro");
-        RefreshRecoveryEntriesOnly();
+        await RefreshRecoveryEntriesOnlyAsync();
 
 
         if (_recoveryEntries.Count == 0 && !_recoveryAttention && _recoveryDeferred == 0)
@@ -1485,13 +1485,23 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
             SealRecoveryOverlay, SealRecoveryDialog, SealRecoveryTransform, _dialogWidthFit);
     }
 
-    private void RefreshRecoveryEntriesOnly()
+
+
+    private async Task RefreshRecoveryEntriesOnlyAsync()
     {
-        var result = SealService.Current.GetRecoveryEntries();
+        var result = await SealService.Current.GetRecoveryEntries();
         _recoveryEntries = result.Status == SealServiceStatus.Ok && result.Value is { } rows
             ? rows.Where(e => e.Action.NeedsUserDecision).ToList()
             : System.Array.Empty<SealRecoveryEntry>();
         EnsureRecoverySelection();
+    }
+
+
+    private async Task RefreshRecoveryViewAsync()
+    {
+        await RefreshRecoveryEntriesOnlyAsync();
+        BuildRecoveryBanner();
+        PromptRecoveryOnce();
     }
 
 
@@ -1785,15 +1795,15 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
         if (string.IsNullOrEmpty(source) || !(File.Exists(source) || Directory.Exists(source)))
         {
             App.ShowToast(App.GetString("Seal_Rec_RetrySourceMissing"), ToastTone.Error);
-            RefreshRecoveryAfterChange();
+            _ = RefreshRecoveryAfterChangeAsync();
             return;
         }
         _ = ApplyChoiceAsync(entry, SealRecoveryChoice.DiscardStaging);
     }
 
-    private void RefreshRecoveryAfterChange()
+    private async Task RefreshRecoveryAfterChangeAsync()
     {
-        RefreshRecoveryEntriesOnly();
+        await RefreshRecoveryEntriesOnlyAsync();
         BuildRecoveryBanner();
         if (_recoveryEntries.Count == 0) HideSealRecoveryDialog();
         else BuildRecoveryBody();
@@ -1843,7 +1853,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
             _recoveryUnreadable = false;
             _recoveryAttention = false;
             App.ShowToast(App.GetString("Seal_Rec_JournalDone"));
-            RefreshRecoveryAfterChange();
+            await RefreshRecoveryAfterChangeAsync();
         }
         catch (Exception ex)
         {
@@ -1872,7 +1882,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
             _recoveryMalformed = false;
             _recoveryAttention = false;
             App.ShowToast(App.GetString("Seal_Rec_MalformedDone"));
-            RefreshRecoveryAfterChange();
+            await RefreshRecoveryAfterChangeAsync();
         }
         catch (Exception ex)
         {
@@ -1895,12 +1905,12 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
             if (status != SealServiceStatus.Ok)
             {
                 App.ShowToast(App.GetString("Seal_Rec_Failed"), ToastTone.Error);
-                RefreshRecoveryAfterChange();
+                await RefreshRecoveryAfterChangeAsync();
                 return;
             }
 
             App.ShowToast(App.GetString("Seal_Rec_Done"));
-            RefreshRecoveryEntriesOnly();
+            await RefreshRecoveryEntriesOnlyAsync();
             RefreshItems();
             BuildRecoveryBanner();
 
@@ -1911,7 +1921,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
         {
             CrashLogger.LogNote("SealRecovery", ex.GetType().Name);
             App.ShowToast(App.GetString("Seal_Rec_Failed"), ToastTone.Error);
-            RefreshRecoveryAfterChange();
+            await RefreshRecoveryAfterChangeAsync();
         }
         finally
         {
@@ -1939,7 +1949,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
             if (SealSealOverlay.Visibility != Visibility.Visible)
             {
 
-                ShowSealRecoveryDialog();
+                _ = ShowSealRecoveryDialogAsync();
             }
         });
     }
@@ -2123,11 +2133,11 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
         {
 
             SealSettingsContent.Children.Add(BuildSettingCard("Seal_Set_Export",
-                MakeCardButton("Seal_Set_ExportBtn", () => { if (RequireSpaceInitialized()) ShowSealExportDialog(); })));
+                MakeCardButton("Seal_Set_ExportBtn", () => { if (RequireSpaceInitialized()) _ = ShowSealExportDialogAsync(); })));
 
 
             SealSettingsContent.Children.Add(BuildSettingCard("Seal_Set_Import",
-                MakeCardButton("Seal_Set_ImportBtn", () => { if (RequireSpaceInitialized()) ShowSealImportDialog(); })));
+                MakeCardButton("Seal_Set_ImportBtn", () => { if (RequireSpaceInitialized()) _ = ShowSealImportDialogAsync(); })));
         }
 
         if (!direct)
@@ -2607,11 +2617,11 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
             {
                 case BackupPasswordStrength.Strong:
                     SealChpwStrength.Text = App.GetString("Seal_Pwd_Strength_Strong");
-                    SealChpwStrength.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0x4C, 0xAF, 0x50));
+                    SealChpwStrength.Foreground = App.GetBrush("AppPasswordStrengthStrongBrush");
                     break;
                 case BackupPasswordStrength.Medium:
                     SealChpwStrength.Text = App.GetString("Seal_Pwd_Strength_Medium");
-                    SealChpwStrength.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xD7, 0x00));
+                    SealChpwStrength.Foreground = App.GetBrush("AppPasswordStrengthMediumBrush");
                     break;
                 default:
                     SealChpwStrength.Text = App.GetString("Seal_Pwd_Strength_Weak");
@@ -2845,7 +2855,8 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
 
 
 
-    public void ShowSealImportDialog()
+
+    public async Task ShowSealImportDialogAsync()
     {
         if (SealImportOverlay.Visibility == Visibility.Visible) return;
         if (_importInFlight || _sealInFlight || _takeInFlight || _destroyInFlight) return;
@@ -2868,11 +2879,11 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
 
 
 
-        var plan = SealService.Current.GetRecoveryPlan();
+        var plan = await SealService.Current.GetRecoveryPlan();
         if (plan.Status == SealServiceStatus.Ok && plan.Value is { HasPendingDecisions: true })
         {
             App.ShowToast(App.GetString("Seal_SealErr_PendingRecovery"), ToastTone.Error);
-            ShowSealRecoveryDialog();
+            await ShowSealRecoveryDialogAsync();
             return;
         }
 
@@ -3815,6 +3826,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
         SealImportStatus.WeakPassword => App.GetString("Seal_Pwd_Err_TooFewClasses"),
         SealImportStatus.SameAsMainPassword => App.GetString("Seal_Pwd_Err_SameAsMain"),
         SealImportStatus.NotUnlocked => App.GetString("Seal_SealErr_NotUnlocked"),
+        SealImportStatus.IndexFull => App.GetString("Seal_Imp_Err_IndexFull"),
         _ => App.GetString("Seal_Imp_Err_Io"),
     };
 
@@ -4016,7 +4028,8 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
 
     private bool _exportInFlight;
 
-    public void ShowSealExportDialog()
+
+    public async Task ShowSealExportDialogAsync()
     {
         if (SealExportOverlay.Visibility == Visibility.Visible) return;
         if (_exportInFlight || _sealInFlight || _takeInFlight || _destroyInFlight || _importInFlight) return;
@@ -4037,11 +4050,11 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
         }
 
 
-        var plan = SealService.Current.GetRecoveryPlan();
+        var plan = await SealService.Current.GetRecoveryPlan();
         if (plan.Status == SealServiceStatus.Ok && plan.Value is { HasPendingDecisions: true })
         {
             App.ShowToast(App.GetString("Seal_Exp_Err_Pending"), ToastTone.Error);
-            ShowSealRecoveryDialog();
+            await ShowSealRecoveryDialogAsync();
             return;
         }
 
@@ -5145,12 +5158,13 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
 
 
 
+
         if (recoveryRetry is not null && committed > 0)
         {
             try
             {
                 var settled = await SealService.Current.ApplyRecoveryAsync(
-                    recoveryRetry.Action, SealRecoveryChoice.DiscardStaging);
+                    recoveryRetry.Action, SealRecoveryChoice.DiscardStaging, sourceConsumed: true);
                 if (settled != SealServiceStatus.Ok)
                     CrashLogger.LogNote("SealRecoveryRetry", settled.ToString());
             }
@@ -5179,7 +5193,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
     {
         if (generation != _leaveGen) return;
         RefreshRecovery();
-        ShowSealRecoveryDialog();
+        _ = ShowSealRecoveryDialogAsync();
     }
 
 
@@ -5235,6 +5249,8 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
     {
         SealSealError.None => false,
         SealSealError.InvalidRequest or SealSealError.SourceMissing or SealSealError.SourceDeleteFailed => false,
+
+        SealSealError.IndexFull => false,
         SealSealError.Rejected => result.Reject is SealRejectReason.InUse or SealRejectReason.Denied
             or SealRejectReason.Unreachable or SealRejectReason.ReadOnly,
         _ => true,
@@ -5262,6 +5278,8 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
             SealSealError.VerifyFailed => App.GetString("Seal_SealErr_VerifyFailed"),
             SealSealError.ItemIdCollision => App.GetString("Seal_SealErr_ItemIdCollision"),
             SealSealError.IndexFailed => App.GetString("Seal_SealErr_IndexFailed"),
+
+            SealSealError.IndexFull => App.GetString("Seal_SealErr_IndexFull"),
             SealSealError.SourceDeleteFailed => App.GetString("Seal_SealErr_SourceDeleteFailed"),
             SealSealError.Cancelled => App.GetString("Seal_SealErr_Cancelled"),
             _ => App.GetString("Seal_SealErr_WriteFailed"),
@@ -5580,11 +5598,11 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
             {
                 case BackupPasswordStrength.Strong:
                     SealPwdStrengthText.Text = App.GetString("Seal_Pwd_Strength_Strong");
-                    SealPwdStrengthText.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0x4C, 0xAF, 0x50));
+                    SealPwdStrengthText.Foreground = App.GetBrush("AppPasswordStrengthStrongBrush");
                     break;
                 case BackupPasswordStrength.Medium:
                     SealPwdStrengthText.Text = App.GetString("Seal_Pwd_Strength_Medium");
-                    SealPwdStrengthText.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xD7, 0x00));
+                    SealPwdStrengthText.Foreground = App.GetBrush("AppPasswordStrengthMediumBrush");
                     break;
                 default:
                     SealPwdStrengthText.Text = App.GetString("Seal_Pwd_Strength_Weak");
@@ -5815,6 +5833,7 @@ public sealed partial class SealPage : Microsoft.UI.Xaml.Controls.Page
         _recoveryPassInFlight = false;
         _recoveryEntries = System.Array.Empty<SealRecoveryEntry>();
         _recoverySelected = null;
+        _recoveryRetryEntry = null;
         _recoveryDeferred = 0;
         _recoveryAttention = false;
         _itemsDirty = true;

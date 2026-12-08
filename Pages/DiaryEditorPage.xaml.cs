@@ -26,6 +26,15 @@ public sealed partial class DiaryEditorPage : Page
     private bool _isAlignPickerOpen;
     private DiaryEntry? _currentDiary;
     private string? _navigatingFormat;
+
+
+
+    private int _navGen;
+    private ulong _latestNavId;
+    private bool _hasLatestNavId;
+
+
+    private int _docGen;
     private bool _isBold, _isItalic, _isUnderline;
     private bool _webViewReady;
 
@@ -155,9 +164,9 @@ function hideCtx(){{ctxMenu.style.display='none'}}
 bel.addEventListener('contextmenu',function(e){{var a=e.target&&e.target.closest?e.target.closest('a'):null;if(a){{e.preventDefault();showCtx(e.clientX,e.clientY)}}else{{hideCtx()}}}});
 document.addEventListener('click',function(e){{if(!ctxMenu.contains(e.target))hideCtx()}});
 window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.parse(e.data);switch(m.action){{case'setAll':setAll(m.title||'',m.body||'');break;case'insertImage':insertImage(m.base64,m.filename,m.mime,m.keepSelected);break;case'insertImageBegin':imgBegin(m.filename,m.mime,m.total);break;case'insertImageChunk':imgChunk(m.index,m.data);break;case'insertImageEnd':imgEnd(m.keepSelected);break;case'execBold':execBold();break;case'execItalic':execItalic();break;case'execUnderline':execUnderline();break;case'execForeColor':execForeColor(m.color);break;case'execClear':execClear();break;case'execUndo':execUndo();break;case'execRedo':execRedo();break;case'execAlign':execAlign(m.align);break;case'execCodeBlock':execCodeBlock();break;case'execHorizontalRule':execHorizontalRule();break;}}}}catch(err){{}}}});
-tel.addEventListener('keydown',function(e){{var t=tel.textContent.replace(/\s/g,'');if(t.length>=120&&e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&e.keyCode!==229){{e.preventDefault()}}}});tel.addEventListener('drop',function(e){{if(e.target===tel||tel.contains(e.target))e.preventDefault()}});
+tel.addEventListener('keydown',function(e){{var t=Array.from(tel.textContent.replace(/\s/g,''));if(t.length>=120&&e.key.trim().length===1&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&e.keyCode!==229){{e.preventDefault()}}}});tel.addEventListener('drop',function(e){{if(e.target===tel||tel.contains(e.target))e.preventDefault()}});
 tel.addEventListener('keydown',function(e){{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){{e.preventDefault()}}}});
-tel.addEventListener('paste',function(e){{e.preventDefault();var txt=(e.clipboardData||window.clipboardData).getData('text/plain')||'';var sel=window.getSelection();if(sel&&sel.rangeCount&&tel.contains(sel.anchorNode)){{try{{sel.deleteFromDocument()}}catch(err){{}}}}var t=tel.textContent.replace(/\s/g,'');var rem=120-t.length;if(rem<=0)return;var out='',ns=0;for(var i=0;i<txt.length;i++){{var ch=txt.charAt(i);out+=ch;if(!/\s/.test(ch)){{ns++;if(ns>=rem)break}}}}document.execCommand('insertText',false,out)}});
+tel.addEventListener('paste',function(e){{e.preventDefault();var txt=(e.clipboardData||window.clipboardData).getData('text/plain')||'';var sel=window.getSelection();if(sel&&sel.rangeCount&&tel.contains(sel.anchorNode)){{try{{sel.deleteFromDocument()}}catch(err){{}}}}var t=Array.from(tel.textContent.replace(/\s/g,''));var rem=120-t.length;if(rem<=0)return;var out='',ns=0;var chars=Array.from(txt);for(var i=0;i<chars.length;i++){{var ch=chars[i];out+=ch;if(!/\s/.test(ch)){{ns++;if(ns>=rem)break}}}}document.execCommand('insertText',false,out)}});
 document.addEventListener('mousedown',function(e){{if(!bel.contains(e.target))clearImageSelection()}},true);
 tel.addEventListener('focus',clearImageSelection);
 bel.addEventListener('keydown',function(e){{if(e.key==='Escape')clearImageSelection()}});
@@ -347,10 +356,10 @@ function mdRedo(){{ta.focus();document.execCommand('redo');syncAfterEdit();}}
 function updateTitleSpacing(){{var t=tel.textContent||'';var sp='0.18em';for(var i=0;i<t.length;i++){{var c=t.charCodeAt(i);if((c>=65&&c<=90)||(c>=97&&c<=122)||(c>=0xAC00&&c<=0xD7AF)||(c>=0x1100&&c<=0x11FF)||(c>=0x3040&&c<=0x30FF)){{sp='0';break}}}}tel.style.letterSpacing=sp}}
 tel.addEventListener('input',function(){{updateTitleSpacing();autoResize();window.chrome.webview.postMessage(JSON.stringify({{action:'userEdited'}}))}});
 ta.addEventListener('input',function(){{autoResize();markMirrorDirty();window.chrome.webview.postMessage(JSON.stringify({{action:'userEdited'}}));if(document.body.classList.contains('split')){{clearTimeout(window._mdSplitT);window._mdSplitT=setTimeout(function(){{rebuildMirror();renderPreview();alignPreview(cursorLine(),true)}},150)}}}});
-tel.addEventListener('keydown',function(e){{var t=tel.textContent.replace(/\s/g,'');if(t.length>=120&&e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&e.keyCode!==229){{e.preventDefault()}}}});
+tel.addEventListener('keydown',function(e){{var t=Array.from(tel.textContent.replace(/\s/g,''));if(t.length>=120&&e.key.trim().length===1&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&e.keyCode!==229){{e.preventDefault()}}}});
 tel.addEventListener('drop',function(e){{if(e.target===tel||tel.contains(e.target))e.preventDefault()}});
 tel.addEventListener('keydown',function(e){{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){{e.preventDefault()}}}});
-tel.addEventListener('paste',function(e){{e.preventDefault();var txt=(e.clipboardData||window.clipboardData).getData('text/plain')||'';var sel=window.getSelection();if(sel&&sel.rangeCount&&tel.contains(sel.anchorNode)){{try{{sel.deleteFromDocument()}}catch(err){{}}}}var t=tel.textContent.replace(/\s/g,'');var rem=120-t.length;if(rem<=0)return;var out='',ns=0;for(var i=0;i<txt.length;i++){{var ch=txt.charAt(i);out+=ch;if(!/\s/.test(ch)){{ns++;if(ns>=rem)break}}}}document.execCommand('insertText',false,out)}});
+tel.addEventListener('paste',function(e){{e.preventDefault();var txt=(e.clipboardData||window.clipboardData).getData('text/plain')||'';var sel=window.getSelection();if(sel&&sel.rangeCount&&tel.contains(sel.anchorNode)){{try{{sel.deleteFromDocument()}}catch(err){{}}}}var t=Array.from(tel.textContent.replace(/\s/g,''));var rem=120-t.length;if(rem<=0)return;var out='',ns=0;var chars=Array.from(txt);for(var i=0;i<chars.length;i++){{var ch=chars[i];out+=ch;if(!/\s/.test(ch)){{ns++;if(ns>=rem)break}}}}document.execCommand('insertText',false,out)}});
 window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.parse(e.data);switch(m.action){{case'setMd':setMd(m.title||'',m.body||'');break;case'showWrite':showWrite();break;case'showPreview':showPreview();break;case'showSplit':showSplit();break;case'mdBold':mdBold();break;case'mdItalic':mdItalic();break;case'mdStrike':mdStrike();break;case'mdInlineCode':mdInlineCode();break;case'mdHeading':mdHeading(m.level||1);break;case'mdBullet':mdBullet();break;case'mdOrdered':mdOrdered();break;case'mdQuote':mdQuote();break;case'mdLink':mdLink();break;case'mdImage':mdImage();break;case'mdCodeBlock':mdCodeBlock(m.lang||'');break;case'mdHr':mdHr();break;case'mdTable':mdTable();break;case'mdClearFormat':mdClearFormat();break;case'mdUndo':mdUndo();break;case'mdRedo':mdRedo();break;}}}}catch(err){{}}}});
 </script></body></html>";
 
@@ -372,7 +381,12 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
         }
         string bundle;
         try { bundle = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "md.bundle.js")); }
-        catch { bundle = "window.NovaraMd={render:function(t){return (t||'').replace(/</g,'&lt;')}};"; }
+        catch (Exception ex)
+        {
+
+            Services.CrashLogger.LogNote("EditorBundleMissing", "md: " + ex.Message);
+            bundle = "window.NovaraMd={render:function(t){return (t||'').replace(/</g,'&lt;')}};window.NovaraEditorBundleError='md-missing';";
+        }
 
         string selection = isLight ? "rgba(0,0,0,0.15)" : "rgba(255,255,255,0.2)";
         if (PaperTheme.TryGetEditorColors(out var mBg, out var mText, out var mPh, out var mSep, out var mSel, out var mSb, out var mSbH, out var mMenu, out var mLink))
@@ -421,6 +435,13 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
         }
         return sb.ToString().Trim();
     }
+
+
+
+
+
+    private static string NormalizeNewlines(string? s)
+        => s == null ? "" : s.Replace("\r\n", "\n").Replace('\r', '\n');
 
 
 
@@ -488,6 +509,14 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
 
             e.Cancel = true;
         }
+
+
+
+        if (!e.Cancel)
+        {
+            _latestNavId = e.NavigationId;
+            _hasLatestNavId = true;
+        }
     }
 
 
@@ -504,12 +533,42 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
 
 
 
+    private void OnProcessFailed(Microsoft.Web.WebView2.Core.CoreWebView2 sender, Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedEventArgs e)
+    {
+        try { Services.CrashLogger.LogNote("DiaryEditor.ProcessFailed", $"kind={e.ProcessFailedKind} exit={e.ExitCode}"); } catch { }
+        _webViewReady = false;
+        _navigatingFormat = null;
+
+
+
+
+        if (e.ProcessFailedKind == Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.BrowserProcessExited)
+        {
+            _editorEnv = null;
+            try { ShowEditorFailNotice("process-failed-browser: " + e.ProcessFailedKind); } catch { }
+        }
+        else
+        {
+            try { ShowEditorFailNotice("process-failed: " + e.ProcessFailedKind); } catch { }
+        }
+    }
+
+
+
+
 
     private int _webViewCoverGen;
+
+
+
+    private Storyboard? _webViewCoverFadeSb;
 
     private void ShowWebViewCover()
     {
         _webViewCoverGen++;
+
+        try { _webViewCoverFadeSb?.Stop(); } catch { }
+        _webViewCoverFadeSb = null;
 
         WebViewCover.Background = new SolidColorBrush(ParseRgbHex(GetEditorBackgroundHex(),
             Windows.UI.Color.FromArgb(255, 0xF2, 0xF2, 0xF2)));
@@ -528,7 +587,8 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
             Storyboard.SetTarget(anim, WebViewCover);
             Storyboard.SetTargetProperty(anim, "Opacity");
             sb.Children.Add(anim);
-            sb.Completed += (_, _) => { if (gen == _webViewCoverGen) WebViewCover.Visibility = Visibility.Collapsed; };
+            sb.Completed += (_, _) => { if (gen == _webViewCoverGen) WebViewCover.Visibility = Visibility.Collapsed; _webViewCoverFadeSb = null; };
+            _webViewCoverFadeSb = sb;
             sb.Begin();
         }
         catch
@@ -561,26 +621,52 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
 
     private void HideWebViewCoverNow()
     {
+
+        try { _webViewCoverFadeSb?.Stop(); } catch { }
+        _webViewCoverFadeSb = null;
         _webViewCoverGen++;
         WebViewCover.Opacity = 0;
         WebViewCover.Visibility = Visibility.Collapsed;
     }
 
+
+    private void NavigateEditorHtml(string html)
+    {
+        _navGen++;
+        ContentWebView.NavigateToString(html);
+    }
+
     private async void OnNavigationCompleted(Microsoft.UI.Xaml.Controls.WebView2 sender, Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs e)
     {
+
+
+
+        if (_hasLatestNavId && e.NavigationId != _latestNavId) return;
+        int gen = _navGen;
         if (!e.IsSuccess)
         {
 
 
 
             Services.CrashLogger.LogNote("DiaryEditorNavigationFailed", $"日记编辑器导航失败: {e.WebErrorStatus}");
+            if (gen != _navGen) return;
+            _navigatingFormat = null;
             _webViewReady = false;
-            HideWebViewCoverNow();
+
+
+
+            ShowEditorFailNotice("navigation-failed: " + e.WebErrorStatus);
             return;
         }
 
 
         var bundleError = await GetJsStringAsync("window.NovaraEditorBundleError||''");
+
+        if (gen != _navGen) return;
+
+
+
+        bundleError ??= "no-answer";
         if (!string.IsNullOrEmpty(bundleError))
         {
             Services.CrashLogger.LogNote("DiaryEditorBundleRuntime", bundleError);
@@ -590,6 +676,8 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
         }
         _navigatingFormat = null;
         _webViewReady = true;
+
+        EditorFailNotice.Visibility = Visibility.Collapsed;
         SetDiaryContent(_currentDiary);
         ShowEditorSurfaceAndDropCover(_webViewCoverGen);
         _ = RebaselineContentAfterRenderAsync();
@@ -615,12 +703,20 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
 
     private async System.Threading.Tasks.Task RebaselineContentAfterRenderAsync()
     {
+
+
+        var doc = _currentDiary;
+        var gen = _docGen;
         try
         {
             await System.Threading.Tasks.Task.Delay(500);
+
+            if (!ReferenceEquals(doc, _currentDiary) || gen != _docGen) return;
             if (!_webViewReady || _loadedFormat == "markdown") return;
             if (_userEditedSinceRender) return;
             var body = await GetJsStringAsync("getBody()");
+
+            if (!ReferenceEquals(doc, _currentDiary) || gen != _docGen) return;
 
 
 
@@ -831,7 +927,11 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
             cv.NewWindowRequested -= OnNewWindowRequested;
             cv.NewWindowRequested += OnNewWindowRequested;
 
-            ContentWebView.NavigateToString(_loadedFormat == "markdown" ? GetMarkdownHtml() : GetEditorHtml());
+
+            cv.ProcessFailed -= OnProcessFailed;
+            cv.ProcessFailed += OnProcessFailed;
+
+            NavigateEditorHtml(_loadedFormat == "markdown" ? GetMarkdownHtml() : GetEditorHtml());
             _navigatingFormat = _loadedFormat;
             return null;
         }
@@ -884,12 +984,16 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
         ContentWebView.Opacity = 0;
         BackButton.IsEnabled = true;
         _currentDiary = diary;
+        _docGen++;
         _currentImageBytes = diary != null ? EstimateImageBytes(diary.Content) : 0;
         var format = diary?.Format ?? newFormat ?? "html";
         if (diary != null)
         {
-            _initialTitle = IsUntitledStored(diary.Title) ? "" : diary.Title;
-            _initialContent = format == "markdown" ? diary.Content : HtmlSanitizer.Sanitize(diary.Content);
+
+
+            _initialTitle = EnforceTitleLength(IsUntitledStored(diary.Title) ? "" : diary.Title);
+
+            _initialContent = format == "markdown" ? NormalizeNewlines(diary.Content) : HtmlSanitizer.Sanitize(diary.Content);
         }
         else
         {
@@ -902,7 +1006,7 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
 
             _loadedFormat = format;
             _webViewReady = false;
-            ContentWebView.NavigateToString(format == "markdown" ? GetMarkdownHtml() : GetEditorHtml());
+            NavigateEditorHtml(format == "markdown" ? GetMarkdownHtml() : GetEditorHtml());
             _navigatingFormat = format;
         }
         else if (_webViewReady)
@@ -918,7 +1022,7 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
 
 
             _loadedFormat = format;
-            ContentWebView.NavigateToString(format == "markdown" ? GetMarkdownHtml() : GetEditorHtml());
+            NavigateEditorHtml(format == "markdown" ? GetMarkdownHtml() : GetEditorHtml());
             _navigatingFormat = format;
         }
         else
@@ -973,6 +1077,11 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
         _initialContent = null;
         BackButton.IsEnabled = true;
         _backLeaveConfirmed = false;
+
+
+
+        _userEditedSinceRender = false;
+        _navigatingFormat = null;
         ResetFormatStates();
     }
 
@@ -1131,6 +1240,10 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
 
 
 
+        if (!_userEditedSinceRender) return false;
+
+
+
         var diary = _currentDiary;
         var format = _loadedFormat;
         var baselineTitle = _initialTitle;
@@ -1142,6 +1255,8 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
         {
 
             System.Diagnostics.Debug.WriteLine("日记保存被阻止：JS 执行失败，内容未变更");
+
+            Services.CrashLogger.LogNote("DiaryEditor.SaveAborted", "JS 执行失败（渲染进程可能已崩溃），内容未变更");
             return false;
         }
         if (!ReferenceEquals(_currentDiary, diary))
@@ -1161,7 +1276,7 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
         plainTitle = System.Web.HttpUtility.HtmlDecode(plainTitle);
         plainTitle = System.Text.RegularExpressions.Regex.Replace(plainTitle, @"[\r\n\t]+", " ").Trim();
         plainTitle = EnforceTitleLength(plainTitle);
-        string cleanedBody = isMd ? rawBody : HtmlSanitizer.Sanitize(rawBody);
+        string cleanedBody = isMd ? NormalizeNewlines(rawBody) : HtmlSanitizer.Sanitize(rawBody);
         bool bodyHasContent;
         if (isMd)
             bodyHasContent = !string.IsNullOrWhiteSpace(rawBody);
@@ -1234,7 +1349,16 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
             entry.ModifiedAt = DateTime.Now;
         }
 
-        App.MainWindow?.UpsertDiary(entry);
+
+
+        var mw = App.MainWindow;
+        if (mw == null)
+        {
+            System.Diagnostics.Debug.WriteLine("日记保存被阻止：MainWindow 为空，无法落盘");
+            Services.CrashLogger.LogNote("DiaryEditor.SaveNoWindow", "App.MainWindow 为空，日记未落盘");
+            return false;
+        }
+        mw.UpsertDiary(entry);
 
 
 
@@ -1543,6 +1667,14 @@ private void BoldButton_Click(object sender, RoutedEventArgs e)
     {
 
 
+        if (!_webViewReady)
+        {
+            try { App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); } catch { }
+            RefocusEditorAfterToolbarCommand();
+            return;
+        }
+
+
 
 
         long existing = await QueryEmbeddedImageBytesAsync();
@@ -1567,7 +1699,6 @@ private void BoldButton_Click(object sender, RoutedEventArgs e)
             }
         }
         if (images.Count == 0) { RefocusEditorAfterToolbarCommand(); return; }
-        _currentImageBytes = existing + added;
         for (int i = 0; i < images.Count; i++)
         {
             var img = images[i];
@@ -1593,6 +1724,8 @@ private void BoldButton_Click(object sender, RoutedEventArgs e)
             }
             PostMessageAsync("insertImageEnd", new { keepSelected = i == images.Count - 1 });
         }
+
+        _currentImageBytes = existing + added;
     }
 
 

@@ -40,6 +40,10 @@ public sealed partial class ToolsPage : Page
         => DialogUi.ShowOverlay(ToolsRoot, _overlayAnimGens, _overlayDialogs, overlay, dialog, transform, _dialogWidthFit);
 
 
+    private void InstallFocusTrap(Grid overlay, Border dialog)
+        => DialogUi.InstallFocusTrap(ToolsRoot, overlay, dialog);
+
+
 
 
 
@@ -388,8 +392,8 @@ public sealed partial class ToolsPage : Page
         ConnectPwdTitle.Text = App.GetString("Connect_Pwd_Title");
         ConnectPwdDesc.Text = App.GetString(PrivacyLockEnabledNow ? "Connect_Pwd_Desc" : "Connect_Pwd_Desc_NoLock");
         ConnectPwdUseLock.Content = App.GetString("Setting_EncBackup_UseLock");
-        ConnectPwdPasswordBox.PlaceholderText = App.GetString("Connect_Pwd_PasswordHint");
-        ConnectPwdConfirmBox.PlaceholderText = App.GetString("Connect_Pwd_ConfirmHint");
+        ConnectPwdPasswordLabel.Text = App.GetString("Connect_Pwd_PasswordHint");
+        ConnectPwdConfirmLabel.Text = App.GetString("Connect_Pwd_ConfirmHint");
         ConnectPwdStrengthHint.Text = App.GetString("Setting_EncBackup_StrengthHint");
         ConnectPwdCancelText.Text = App.GetString("Common_Button_Cancel");
         ConnectPwdConfirmText.Text = App.GetString("Common_Button_Confirm");
@@ -965,9 +969,12 @@ public sealed partial class ToolsPage : Page
         }
     }
 
-    private void RunSealWipe()
+    private async void RunSealWipe()
     {
-        var status = ClearSealSpace();
+
+
+
+        var status = await System.Threading.Tasks.Task.Run(() => ClearSealSpace());
         if (status != SealServiceStatus.Ok)
         {
             var message = status switch
@@ -1316,6 +1323,7 @@ public sealed partial class ToolsPage : Page
         ResetConfirmScrim.Opacity = 0;
         RegisterDialogClamp(ResetConfirmOverlay, ResetConfirmDialog);
         ResetConfirmOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(ResetConfirmOverlay, ResetConfirmDialog);
         var sb = new Storyboard();
         var si = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
         Storyboard.SetTarget(si, ResetConfirmScrim); Storyboard.SetTargetProperty(si, "Opacity"); sb.Children.Add(si);
@@ -1474,11 +1482,11 @@ public sealed partial class ToolsPage : Page
             {
                 case Novara.Services.BackupPasswordStrength.Strong:
                     ConnectPwdStrengthText.Text = App.GetString("Setting_EncBackup_StrengthStrong");
-                    ConnectPwdStrengthText.Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0x4C, 0xAF, 0x50));
+                    ConnectPwdStrengthText.Foreground = App.GetBrush("AppPasswordStrengthStrongBrush");
                     break;
                 case Novara.Services.BackupPasswordStrength.Medium:
                     ConnectPwdStrengthText.Text = App.GetString("Setting_EncBackup_StrengthMedium");
-                    ConnectPwdStrengthText.Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xFF, 0xD7, 0x00));
+                    ConnectPwdStrengthText.Foreground = App.GetBrush("AppPasswordStrengthMediumBrush");
                     break;
                 default:
                     ConnectPwdStrengthText.Text = App.GetString("Setting_EncBackup_StrengthWeak");
@@ -1544,6 +1552,18 @@ public sealed partial class ToolsPage : Page
             var path = FilePicker.PickSaveFile("index", new[] { ("Novara Snapshot", new[] { ".html" }) });
             if (path == null) return;
 
+
+
+
+            foreach (var ph in new[] { "__CIPHER_BASE64__", "__EXPORTED_AT__", "__VERSION__", "__LANGUAGE__" })
+            {
+                if (template.IndexOf(ph, StringComparison.Ordinal) < 0)
+                {
+                    ShowImportResult(App.GetString("Setting_Export_Fail"), App.GetString("Setting_Export_FailDesc"));
+                    return;
+                }
+            }
+
             var exportedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             var version = Novara.Services.UpdateService.CurrentVersion;
             var html = template
@@ -1557,7 +1577,7 @@ public sealed partial class ToolsPage : Page
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"导出离线查看器失败: {ex}");
+            Services.CrashLogger.LogNote("ToolsPage.ExportSnapshotViewer", ex.Message);
             ShowImportResult(App.GetString("Setting_Export_Fail"), App.GetString("Setting_Export_FailDesc"));
         }
     }
@@ -1777,6 +1797,11 @@ public sealed partial class ToolsPage : Page
             App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
         }
         else App.ShowToast(App.GetString("Common_Toast_Reset"));
+
+
+
+        _backupEnabled = App.Store?.Database.AppSettings.BackupEnabled ?? false;
+        AutoBackupService.SyncAutoBackupTimer(DispatcherQueue);
         App.MainWindow?.ReloadPages();
     }
 
@@ -1820,7 +1845,7 @@ public sealed partial class ToolsPage : Page
         var imageExportItem = MakeItem(App.GetString("Setting_ExportImage"));
         mdItem.Click += (_, _) => RunPrivacyGated(() => ShowPlainExportWarn(ShowExportMdNoticeDialog));
         nativeExportItem.Click += (_, _) => ExportNativeFlow();
-        encExportItem.Click += (_, _) => RunPrivacyGated(ShowEncExportDialog);
+        encExportItem.Click += (_, _) => RunPrivacyGated(() => _ = ShowEncExportDialogAsync());
         csvExportItem.Click += (_, _) => RunPrivacyGated(() => ShowPlainExportWarn(ShowCsvExportNoticeDialog));
         htmlExportItem.Click += (_, _) => RunPrivacyGated(() => ShowPlainExportWarn(() => _ = ExportHtmlFlowAsync()));
         pdfExportItem.Click += (_, _) => RunPrivacyGated(() => ShowPlainExportWarn(() => _ = ExportPdfFlowAsync()));
@@ -1909,7 +1934,7 @@ public sealed partial class ToolsPage : Page
             if (path == null) return;
             await ImportBackupFlow(path);
         }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"导入失败: {ex}"); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
+        catch (Exception ex) { Services.CrashLogger.LogNote("ToolsPage.Import", ex.Message); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
     }
 
     private System.Threading.Tasks.Task<string?> PickImportFileAsync()
@@ -1929,7 +1954,7 @@ public sealed partial class ToolsPage : Page
             }
             await ImportBackupFlow(path);
         }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"导入失败: {ex}"); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
+        catch (Exception ex) { Services.CrashLogger.LogNote("ToolsPage.Import", ex.Message); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
     }
 
     private async System.Threading.Tasks.Task ExportBackupFlowAsync(bool includePaths)
@@ -1945,7 +1970,7 @@ public sealed partial class ToolsPage : Page
             ShowImportResult(ok ? App.GetString("Setting_Export_Success") : App.GetString("Setting_Export_Fail"),
                 ok ? App.GetString("Setting_Export_SuccessDesc") : App.GetString("Setting_Export_FailDesc"));
         }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"导出失败: {ex}"); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
+        catch (Exception ex) { Services.CrashLogger.LogNote("ToolsPage.ExportBackup", ex.Message); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
     }
 
     private async System.Threading.Tasks.Task ImportBackupFlow(string path)
@@ -1966,7 +1991,12 @@ public sealed partial class ToolsPage : Page
 
 
         var remindersBefore = Services.ReminderScheduler.Snapshot(App.Store?.Database);
-        var result = App.Store?.ImportBackup(path);
+
+
+
+        LoadResult? result;
+        try { result = await System.Threading.Tasks.Task.Run(() => App.Store?.ImportBackup(path)); }
+        catch (Exception ex) { Services.CrashLogger.LogNote("Import", ex.Message); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); return; }
         if (result != null && result.Status == LoadStatus.NeedPassword)
         {
 
@@ -2064,6 +2094,7 @@ public sealed partial class ToolsPage : Page
         ImportExportPasswordScrim.Opacity = 0;
         RegisterDialogClamp(ImportExportPasswordOverlay, ImportExportPasswordDialog);
         ImportExportPasswordOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(ImportExportPasswordOverlay, ImportExportPasswordDialog);
         _animImportPwd = false;
         var sb = new Storyboard();
         var si = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
@@ -2111,6 +2142,7 @@ public sealed partial class ToolsPage : Page
         ExportOptionsScrim.Opacity = 0;
         RegisterDialogClamp(ExportOptionsOverlay, ExportOptionsDialog);
         ExportOptionsOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(ExportOptionsOverlay, ExportOptionsDialog);
         _animExportOptions = false;
         var sb = new Storyboard();
         var si = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
@@ -2163,58 +2195,68 @@ public sealed partial class ToolsPage : Page
 
 
 
-    private void ShowEncExportDialog()
+
+
+    private async System.Threading.Tasks.Task ShowEncExportDialogAsync()
     {
+        try
+        {
 
-        EncExportTitle.Text = App.GetString("Setting_EncBackup_Title");
-        EncExportDesc.Text = App.GetString("Setting_EncBackup_Desc");
-        EncUseLockCheckBox.Content = App.GetString("Setting_EncBackup_UseLock");
-        EncUseLockWarn.Text = App.GetString("Setting_EncBackup_UseLockWarn");
-        EncPasswordBox.PlaceholderText = App.GetString("Setting_EncBackup_PasswordHint");
-        EncConfirmBox.PlaceholderText = App.GetString("Setting_EncBackup_ConfirmHint");
-        EncStrengthHint.Text = App.GetString("Setting_EncBackup_StrengthHint");
-        EncIncludePathsCheckBox.Content = App.GetString("Setting_ExportOptions_IncludePaths");
+            EncExportTitle.Text = App.GetString("Setting_EncBackup_Title");
+            EncExportDesc.Text = App.GetString("Setting_EncBackup_Desc");
+            EncUseLockCheckBox.Content = App.GetString("Setting_EncBackup_UseLock");
+            EncUseLockWarn.Text = App.GetString("Setting_EncBackup_UseLockWarn");
+            EncPasswordLabel.Text = App.GetString("Setting_EncBackup_PasswordHint");
+            EncConfirmLabel.Text = App.GetString("Setting_EncBackup_ConfirmHint");
+            EncStrengthHint.Text = App.GetString("Setting_EncBackup_StrengthHint");
+            EncIncludePathsCheckBox.Content = App.GetString("Setting_ExportOptions_IncludePaths");
 
-        EncIncludeSealCheckBox.Content = App.GetString("Seal_Exp_Include");
-        EncSealPasswordBox.PlaceholderText = App.GetString("Seal_Exp_SpacePwdHint");
-        var sealReady = SealSpaceReadyForExport();
-        EncIncludeSealCheckBox.Visibility = sealReady.Visible ? Visibility.Visible : Visibility.Collapsed;
-
-
-        EncIncludeSealCheckBox.IsEnabled = sealReady.Usable;
-
+            EncIncludeSealCheckBox.Content = App.GetString("Seal_Exp_Include");
+            EncSealPasswordBox.PlaceholderText = App.GetString("Seal_Exp_SpacePwdHint");
+            var sealReady = await SealSpaceReadyForExportAsync();
+            EncIncludeSealCheckBox.Visibility = sealReady.Visible ? Visibility.Visible : Visibility.Collapsed;
 
 
-        EncIncludeSealCheckBox.Opacity = sealReady.Usable ? 1.0 : 0.45;
-        EncIncludeSealCheckBox.Foreground = sealReady.Usable
-            ? App.GetBrush("AppTextSecondaryBrush")
-            : App.GetBrush("AppTextTertiaryBrush");
-        EncSealPasswordBox.Password = "";
-        ClearPasswordError(EncSealPasswordBox, EncSealPasswordError);
+            EncIncludeSealCheckBox.IsEnabled = sealReady.Usable;
 
 
 
-        _sealUsable = sealReady.Usable;
-        _sealPending = sealReady.Pending;
+            EncIncludeSealCheckBox.Opacity = sealReady.Usable ? 1.0 : 0.45;
+            EncIncludeSealCheckBox.Foreground = sealReady.Usable
+                ? App.GetBrush("AppTextSecondaryBrush")
+                : App.GetBrush("AppTextTertiaryBrush");
+            EncSealPasswordBox.Password = "";
+            ClearPasswordError(EncSealPasswordBox, EncSealPasswordError);
+
+
+
+            _sealUsable = sealReady.Usable;
+            _sealPending = sealReady.Pending;
 
 
 
 
-        EncIncludeSealCheckBox.IsChecked = sealReady.Usable;
-        ApplySealOptionState();
-        EncExportCancelText.Text = App.GetString("Common_Button_Cancel");
-        EncExportConfirmText.Text = App.GetString("Setting_EncBackup_ConfirmButton");
+            EncIncludeSealCheckBox.IsChecked = sealReady.Usable;
+            ApplySealOptionState();
+            EncExportCancelText.Text = App.GetString("Common_Button_Cancel");
+            EncExportConfirmText.Text = App.GetString("Setting_EncBackup_ConfirmButton");
 
-        EncUseLockCheckBox.IsChecked = false;
-        EncUseLockCheckBox.Visibility = PrivacyLockEnabledNow ? Visibility.Visible : Visibility.Collapsed;
-        EncUseLockWarn.Visibility = Visibility.Collapsed;
-        EncPasswordBox.Password = "";
-        EncConfirmBox.Password = "";
-        EncStrengthText.Visibility = Visibility.Collapsed;
-        EncIncludePathsCheckBox.IsChecked = false;
-        EncExportConfirmButton.IsEnabled = false;
-        _animEncExport = false;
-        ShowOverlay(EncExportOverlay, EncExportDialog, EncExportDialogTransform);
+            EncUseLockCheckBox.IsChecked = false;
+            EncUseLockCheckBox.Visibility = PrivacyLockEnabledNow ? Visibility.Visible : Visibility.Collapsed;
+            EncUseLockWarn.Visibility = Visibility.Collapsed;
+            EncPasswordBox.Password = "";
+            EncConfirmBox.Password = "";
+            EncStrengthText.Visibility = Visibility.Collapsed;
+            EncIncludePathsCheckBox.IsChecked = false;
+            EncExportConfirmButton.IsEnabled = false;
+            _animEncExport = false;
+            ShowOverlay(EncExportOverlay, EncExportDialog, EncExportDialogTransform);
+        }
+        catch (Exception ex)
+        {
+            Novara.Services.CrashLogger.LogNote("EncExportDialog", ex.GetType().Name);
+            App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+        }
     }
 
     private void HideEncExportDialog()
@@ -2271,11 +2313,11 @@ public sealed partial class ToolsPage : Page
             {
                 case Novara.Services.BackupPasswordStrength.Strong:
                     EncStrengthText.Text = App.GetString("Setting_EncBackup_StrengthStrong");
-                    EncStrengthText.Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0x4C, 0xAF, 0x50));
+                    EncStrengthText.Foreground = App.GetBrush("AppPasswordStrengthStrongBrush");
                     break;
                 case Novara.Services.BackupPasswordStrength.Medium:
                     EncStrengthText.Text = App.GetString("Setting_EncBackup_StrengthMedium");
-                    EncStrengthText.Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xFF, 0xD7, 0x00));
+                    EncStrengthText.Foreground = App.GetBrush("AppPasswordStrengthMediumBrush");
                     break;
                 default:
                     EncStrengthText.Text = App.GetString("Setting_EncBackup_StrengthWeak");
@@ -2333,14 +2375,15 @@ public sealed partial class ToolsPage : Page
 
 
 
-    private static (bool Visible, bool Usable, bool Pending) SealSpaceReadyForExport()
+
+    private static async Task<(bool Visible, bool Usable, bool Pending)> SealSpaceReadyForExportAsync()
     {
         try
         {
             if (!new SealSpaceStore(SealSpacePaths.Default).Exists()) return (false, false, false);
             if (!SealService.Current.IsUnlocked) return (true, false, false);
 
-            var plan = SealService.Current.GetRecoveryPlan();
+            var plan = await SealService.Current.GetRecoveryPlan();
             var pending = plan.Status == SealServiceStatus.Ok && plan.Value is { HasPendingDecisions: true };
             return (true, !pending, pending);
         }
@@ -2645,7 +2688,7 @@ public sealed partial class ToolsPage : Page
             System.IO.File.WriteAllText(path, md, new System.Text.UTF8Encoding(false));
             App.ShowToast(App.GetString("Common_Toast_Exported"));
         }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"导出 Markdown 失败: {ex.Message}"); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
+        catch (Exception ex) { Services.CrashLogger.LogNote("ToolsPage.ExportMarkdown", ex.Message); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
     }
 
 
@@ -2663,7 +2706,7 @@ public sealed partial class ToolsPage : Page
             System.IO.File.WriteAllText(path, html, new System.Text.UTF8Encoding(false));
             App.ShowToast(App.GetString("Common_Toast_Exported"));
         }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"导出 HTML 合集失败: {ex.Message}"); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
+        catch (Exception ex) { Services.CrashLogger.LogNote("ToolsPage.ExportHtml", ex.Message); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
     }
 
     private string BuildHtmlCollection()
@@ -2751,7 +2794,7 @@ public sealed partial class ToolsPage : Page
             bool pdfOk = await ExportPdfViaWebView2Async(BuildHtmlCollection(), path);
             App.ShowToast(App.GetString(pdfOk ? "Common_Toast_Exported" : "Common_Toast_Failed"), pdfOk ? ToastTone.Success : ToastTone.Error);
         }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"导出 PDF 合集失败: {ex.Message}"); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
+        catch (Exception ex) { Services.CrashLogger.LogNote("ToolsPage.ExportPdf", ex.Message); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
     }
 
 
@@ -2797,7 +2840,7 @@ public sealed partial class ToolsPage : Page
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"PDF 打印失败: {ex.Message}");
+            Services.CrashLogger.LogNote("ToolsPage.ExportPdfPrint", ex.Message);
             return false;
         }
         finally
@@ -2861,7 +2904,7 @@ public sealed partial class ToolsPage : Page
         catch (Exception ex)
         {
 
-            System.Diagnostics.Debug.WriteLine($"导出图片合集失败: {ex.Message}");
+            Services.CrashLogger.LogNote("ToolsPage.ExportImage", ex.Message);
             if (picked != null)
             {
                 ImageExportService.DeleteGroupFiles(picked, 0);
@@ -3069,6 +3112,7 @@ public sealed partial class ToolsPage : Page
         ImportConfirmScrim.Opacity = 0;
         RegisterDialogClamp(ImportConfirmOverlay, ImportConfirmDialog);
         ImportConfirmOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(ImportConfirmOverlay, ImportConfirmDialog);
         _animImportConfirm = false;
         var sb = new Storyboard();
         var si = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
@@ -3110,6 +3154,7 @@ public sealed partial class ToolsPage : Page
         ImportResultDialog.Opacity = 0;
         RegisterDialogClamp(ImportResultOverlay, ImportResultDialog);
         ImportResultOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(ImportResultOverlay, ImportResultDialog);
         _animImportResult = false;
         var sb = new Storyboard();
         if (scrim != null)
@@ -3163,7 +3208,7 @@ public sealed partial class ToolsPage : Page
             CsvImportTypePanel.Visibility = Visibility.Collapsed;
             CsvImportPreviewCancelBtn.Visibility = Visibility.Collapsed;
             CsvImportPreviewConfirmBtn.HorizontalAlignment = HorizontalAlignment.Center;
-            CsvImportPreviewConfirmBtn.Width = 190;
+            CsvImportPreviewConfirmBtn.Width = 160;
         }
         else
         {
@@ -3174,7 +3219,6 @@ public sealed partial class ToolsPage : Page
             CsvImportPreviewConfirmBtn.HorizontalAlignment = HorizontalAlignment.Right;
 
 
-
             CsvImportPreviewConfirmBtn.Width = 160;
         }
 
@@ -3183,6 +3227,7 @@ public sealed partial class ToolsPage : Page
         CsvImportPreviewScrim.Opacity = 0;
         RegisterDialogClamp(CsvImportPreviewOverlay, CsvImportPreviewDialog);
         CsvImportPreviewOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(CsvImportPreviewOverlay, CsvImportPreviewDialog);
         _animCsvPreview = false;
         FitDialogScroll(CsvImportPreviewScroll, 270);
         var sb = new Storyboard();
@@ -3226,13 +3271,33 @@ public sealed partial class ToolsPage : Page
     private static readonly IReadOnlyList<string> CsvImportTypeOptions = MemoEntryTypes.All;
     private MenuFlyout? _csvTypeMenu;
 
+
+
+
+
+    private static string ReadCsvTextWithFallback(string path)
+    {
+        var bytes = System.IO.File.ReadAllBytes(path);
+        bool hasBom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+        try
+        {
+            var utf8 = new System.Text.UTF8Encoding(false, true);
+            return hasBom ? utf8.GetString(bytes, 3, bytes.Length - 3) : utf8.GetString(bytes);
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            try { return System.Text.Encoding.GetEncoding("GBK").GetString(bytes); }
+            catch { return System.Text.Encoding.Default.GetString(bytes); }
+        }
+    }
+
     private void PickAndShowCsvImport()
     {
         try
         {
             var path = FilePicker.PickFile("*.csv");
             if (path == null) return;
-            _csvImportText = System.IO.File.ReadAllText(path);
+            _csvImportText = ReadCsvTextWithFallback(path);
 
 
             _csvImportType = "账户";
@@ -3248,7 +3313,7 @@ public sealed partial class ToolsPage : Page
             _csvImportText = "";
             _csvImportResult = null;
             CsvImportPreviewList.Children.Clear();
-            System.Diagnostics.Debug.WriteLine($"CSV 导入失败: {ex.Message}"); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+            Services.CrashLogger.LogNote("ToolsPage.ImportCsv", ex.Message); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
         }
     }
 
@@ -3293,7 +3358,9 @@ public sealed partial class ToolsPage : Page
             var gname = e.GroupId.HasValue
                 ? db.MemoGroups.FirstOrDefault(g => g.Id == e.GroupId.Value)?.Name ?? ""
                 : "";
-            seen.Add(e.Type + '\u0001' + e.Name + '\u0001' + gname.Trim());
+
+
+            seen.Add(e.WorkspaceId + "|" + e.Type + '\u0001' + e.Name + '\u0001' + gname.Trim());
         }
 
         var keptEntries = new List<Novara.Models.MemoEntry>();
@@ -3302,7 +3369,7 @@ public sealed partial class ToolsPage : Page
         {
             var entry = result.Entries[i];
             var gn = result.GroupNames.Count > i ? result.GroupNames[i] : null;
-            var key = entry.Type + '\u0001' + entry.Name + '\u0001' + (string.IsNullOrWhiteSpace(gn) ? "" : gn!.Trim());
+            var key = App.CurrentWorkspaceId + "|" + entry.Type + '\u0001' + entry.Name + '\u0001' + (string.IsNullOrWhiteSpace(gn) ? "" : gn!.Trim());
             if (seen.Add(key)) { keptEntries.Add(entry); keptGroups.Add(gn); }
             else result.SkippedCount++;
         }
@@ -3434,6 +3501,7 @@ public sealed partial class ToolsPage : Page
         CsvExportNoticeScrim.Opacity = 0;
         RegisterDialogClamp(CsvExportNoticeOverlay, CsvExportNoticeDialog);
         CsvExportNoticeOverlay.Visibility = Visibility.Visible;
+        InstallFocusTrap(CsvExportNoticeOverlay, CsvExportNoticeDialog);
         _animCsvExportNotice = false;
         var sb = new Storyboard();
         var si = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
@@ -3482,11 +3550,12 @@ public sealed partial class ToolsPage : Page
 
             var entries = App.Store?.Database.MemoEntries ?? new();
             var groups = App.Store?.Database.MemoGroups ?? new();
-            var csv = CsvImportExportService.ExportMemoEntriesToCsv(entries, groups);
+            var csv = CsvImportExportService.ExportMemoEntriesToCsv(entries, groups, out int skipped);
             System.IO.File.WriteAllText(path, csv, new System.Text.UTF8Encoding(true));
-            App.ShowToast(App.GetString("Common_Toast_Exported"));
+
+            App.ShowToast(App.GetString("Common_Toast_Exported") + (skipped > 0 ? " " + string.Format(App.GetString("Csv_Export_Skipped"), skipped) : ""));
         }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"CSV 导出失败: {ex.Message}"); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
+        catch (Exception ex) { Services.CrashLogger.LogNote("ToolsPage.ExportCsv", ex.Message); App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error); }
     }
 
 
@@ -3650,7 +3719,7 @@ public sealed partial class ToolsPage : Page
     {
         _autoBackupEnabled = on;
         UpdateBackupAutoModeButton();
-        App.ShowToast(App.GetString("Common_Toast_Switched"));
+
 
         BackupFreqRow.Opacity = on ? 1.0 : 0.35;
         BackupFreqButton.IsEnabled = on;
@@ -3737,6 +3806,7 @@ public sealed partial class ToolsPage : Page
         PersistBackupSettings();
         UpdateBackupUI();
         HideBackupAutoDialog();
+        App.ShowToast(App.GetString("Common_Toast_Switched"));
     }
 
 
@@ -3909,6 +3979,10 @@ public sealed partial class ToolsPage : Page
         _pendingRestoreSnapshot = null;
         if (ok)
         {
+
+
+
+            WindowsHelloService.Disable();
             UpdateBackupUI();
             ShowBackupRestartDialog();
         }
@@ -5306,13 +5380,11 @@ public sealed partial class ToolsPage : Page
             App.ShowToast(App.GetString("Setting_Mcp_ExeNotFound"), ToastTone.Error);
             return;
         }
-        CopyToClipboard(BuildMcpJson(exe));
-        HideMcpCopyDialog();
+        if (CopyToClipboard(BuildMcpJson(exe))) HideMcpCopyDialog();
     }
     private void McpCopyHint_Click(object sender, RoutedEventArgs e)
     {
-        CopyToClipboard(BuildMcpHint());
-        HideMcpCopyDialog();
+        if (CopyToClipboard(BuildMcpHint())) HideMcpCopyDialog();
     }
 
 
@@ -5354,9 +5426,10 @@ public sealed partial class ToolsPage : Page
         {
 
 
-            var keep = ~(long)Novara.Services.McpPermissions.AllDelete;
-            foreach (var record in settings.McpClientPermissions)
-                record.Permissions &= keep;
+
+
+
+            Novara.Services.McpService.RevokeAllDeleteBits();
         }
         Novara.Services.McpService.RecordMasterSwitch(deleteSwitch: true, enabled);
         App.Store?.SaveAsync();
@@ -6136,9 +6209,13 @@ public sealed partial class ToolsPage : Page
             SyncDiffRows.Children.Clear();
             SyncConflictTable.Visibility = Visibility.Collapsed;
             SyncConflictOnlySettingsText.Visibility = Visibility.Collapsed;
+            SyncConflictLoadingText.Text = App.GetString("Sync_Conflict_Loading");
             SyncConflictLoadingText.Visibility = Visibility.Visible;
+            SyncExportRemoteButton.Visibility = Visibility.Visible;
             SyncExportRemoteButton.IsEnabled = false;
             SyncExportLocalButton.IsEnabled = false;
+            SyncTakeRemoteButton.IsEnabled = true;
+            SyncKeepLocalButton.IsEnabled = true;
             ShowOverlay(SyncConflictOverlay, SyncConflictDialog, SyncConflictDialogTransform);
 
             SyncConflictInspection inspection;
@@ -6148,6 +6225,24 @@ public sealed partial class ToolsPage : Page
 
             if (!inspection.Success)
             {
+
+
+
+
+
+
+                if (Services.SyncService.State.RestorePendingConfirm && (_lastSyncOutcome?.RemoteVersion ?? -1) == 0)
+                {
+                    _syncConflict = inspection;
+                    SyncConflictLoadingText.Text = App.GetString("Sync_Conflict_InspectFailed");
+                    SyncConflictTable.Visibility = Visibility.Collapsed;
+                    SyncExportRemoteButton.Visibility = Visibility.Collapsed;
+                    SyncExportRemoteButton.IsEnabled = false;
+                    SyncExportLocalButton.IsEnabled = false;
+                    SyncTakeRemoteButton.IsEnabled = false;
+                    SyncKeepLocalButton.IsEnabled = true;
+                    return;
+                }
                 HideSyncConflictDialog();
                 App.ShowToast(App.GetString("Sync_Conflict_InspectFailed"), ToastTone.Error);
                 return;
@@ -6156,7 +6251,12 @@ public sealed partial class ToolsPage : Page
             BuildConflictDiff(inspection.Diff);
             SyncConflictLoadingText.Visibility = Visibility.Collapsed;
             SyncConflictTable.Visibility = Visibility.Visible;
-            SyncExportRemoteButton.IsEnabled = true;
+
+
+
+
+            SyncExportRemoteButton.Visibility = inspection.RemoteIsManifest ? Visibility.Collapsed : Visibility.Visible;
+            SyncExportRemoteButton.IsEnabled = !inspection.RemoteIsManifest;
             SyncExportLocalButton.IsEnabled = true;
         }
         finally { _syncConflictBusy = false; }

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
+<?xml version="1.0" encoding="utf-8" ?>
 <Page
     x:Class="Novara.Pages.SettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -965,7 +965,7 @@
                             <PasswordBox x:Name="SetPasswordBox" Grid.Row="1"
                                      Style="{StaticResource NovaraPasswordBoxStyle}"
                                      PlaceholderText="{x:Bind app:App.GetString(\'Setting_PrivacyLock_PasswordPlaceholder\')}"
-                                     MaxLength="64" PasswordChanged="SetPasswordBox_PasswordChanged" />
+                                     MaxLength="128" PasswordChanged="SetPasswordBox_PasswordChanged" />
 
                             <TextBlock x:Name="SetPasswordStrengthText" Grid.Row="2" Visibility="Collapsed"
                                        FontSize="12" Margin="0,6,0,0"
@@ -975,10 +975,10 @@
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" Text="{x:Bind app:App.GetString(\'Setting_PrivacyLock_ConfirmLabel\')}" FontSize="12" FontWeight="Medium"
                                        Foreground="{ThemeResource AppTextSecondaryBrush}" Margin="0,0,0,8" />
-                            <PasswordBox x:Name="SetPasswordConfirmBox" Grid.Row="1"
+                            <PasswordBox x:Name="SetPasswordConfirmBox" Grid.Row="1" PasswordChanged="SetPasswordConfirmBox_PasswordChanged"
                                      Style="{StaticResource NovaraPasswordBoxStyle}"
                                      PlaceholderText="{x:Bind app:App.GetString(\'Setting_PrivacyLock_ConfirmPlaceholder\')}"
-                                     MaxLength="64" />
+                                     MaxLength="128" />
                         </Grid>
                         <CheckBox x:Name="SetPasswordLockoutCheckBox"
                                   Foreground="{ThemeResource AppTextSecondaryBrush}"
@@ -1087,7 +1087,7 @@
                             <PasswordBox x:Name="ChangePasswordOldBox" Grid.Row="1"
                                      Style="{StaticResource NovaraPasswordBoxStyle}"
                                      PlaceholderText="{x:Bind app:App.GetString(\'Setting_PrivacyLock_OldPasswordPlaceholder\')}"
-                                     MaxLength="64" PasswordChanged="ChangePasswordOldBox_PasswordChanged" />
+                                     MaxLength="128" PasswordChanged="ChangePasswordOldBox_PasswordChanged" />
                             <TextBlock x:Name="ChangePasswordOldError" Grid.Row="2" Visibility="Collapsed"
                                        FontSize="12" Margin="0,6,0,0"
                                        Foreground="{ThemeResource AppDangerTextBrush}" />
@@ -1099,7 +1099,7 @@
                             <PasswordBox x:Name="ChangePasswordNewBox" Grid.Row="1"
                                      Style="{StaticResource NovaraPasswordBoxStyle}"
                                      PlaceholderText="{x:Bind app:App.GetString(\'Setting_PrivacyLock_PasswordPlaceholder\')}"
-                                     MaxLength="64" PasswordChanged="ChangePasswordNewBox_PasswordChanged" />
+                                     MaxLength="128" PasswordChanged="ChangePasswordNewBox_PasswordChanged" />
 
                             <TextBlock x:Name="ChangePasswordStrengthText" Grid.Row="2" Visibility="Collapsed"
                                        FontSize="12" Margin="0,6,0,0"
@@ -1109,10 +1109,10 @@
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" Text="{x:Bind app:App.GetString(\'Setting_PrivacyLock_ConfirmLabel\')}" FontSize="12" FontWeight="Medium"
                                        Foreground="{ThemeResource AppTextSecondaryBrush}" Margin="0,0,0,8" />
-                            <PasswordBox x:Name="ChangePasswordConfirmBox" Grid.Row="1"
+                            <PasswordBox x:Name="ChangePasswordConfirmBox" Grid.Row="1" PasswordChanged="ChangePasswordConfirmBox_PasswordChanged"
                                      Style="{StaticResource NovaraPasswordBoxStyle}"
                                      PlaceholderText="{x:Bind app:App.GetString(\'Setting_PrivacyLock_ConfirmPlaceholder\')}"
-                                     MaxLength="64" />
+                                     MaxLength="128" />
                         </Grid>
                         <Grid Margin="0,8,0,0">
                             <Button x:Name="ChangePasswordCancelButton" HorizontalAlignment="Left" Width="160" Height="40"
@@ -1174,7 +1174,7 @@
                             <PasswordBox x:Name="ClosePrivacyLockPasswordBox" Grid.Row="1"
                                      Style="{StaticResource NovaraPasswordBoxStyle}"
                                      PlaceholderText="{x:Bind app:App.GetString(\'Setting_PrivacyLock_OldPasswordPlaceholder\')}"
-                                     MaxLength="64" PasswordChanged="ClosePrivacyLockPasswordBox_PasswordChanged" />
+                                     MaxLength="128" PasswordChanged="ClosePrivacyLockPasswordBox_PasswordChanged" />
                             <TextBlock x:Name="ClosePrivacyLockPasswordError" Grid.Row="2" Visibility="Collapsed"
                                        FontSize="12" Margin="0,6,0,0"
                                        Foreground="{ThemeResource AppDangerTextBrush}" />

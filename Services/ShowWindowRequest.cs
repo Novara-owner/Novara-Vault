@@ -44,13 +44,13 @@ public static class ShowWindowRequest
 
 
 
-    public static void Raise()
+    public static bool Raise()
     {
         try
         {
             using var evt = EventWaitHandle.OpenExisting(EventName);
-            evt.Set();
+            return evt.Set();
         }
-        catch {  }
+        catch { return false;  }
     }
 }

@@ -46,8 +46,107 @@ internal static class DialogUi
 
         dialog.IsTabStop = true;
         dialog.TabFocusNavigation = Microsoft.UI.Xaml.Input.KeyboardNavigationMode.Cycle;
-        dialog.Focus(FocusState.Programmatic);
+        if (!dialog.Focus(FocusState.Programmatic))
+        {
+
+
+            dialog.Loaded += (s2, _) => { if (s2 is Microsoft.UI.Xaml.FrameworkElement fe2) fe2.Focus(FocusState.Programmatic); };
+        }
         sb.Begin();
+    }
+
+
+
+
+
+
+
+
+    private sealed class FocusTrapState
+    {
+        public bool Wired;
+        public Control? Previous;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Border, FocusTrapState> _focusTraps = new();
+
+
+
+
+
+
+
+
+
+
+    public static void InstallFocusTrap(Grid root, Grid overlay, Border dialog)
+    {
+        if (overlay is null || dialog is null) return;
+
+
+        dialog.IsTabStop = true;
+        dialog.TabFocusNavigation = Microsoft.UI.Xaml.Input.KeyboardNavigationMode.Cycle;
+
+        var state = _focusTraps.GetValue(dialog, _ => new FocusTrapState());
+
+
+        try
+        {
+            if (root?.XamlRoot is { } xamlRoot)
+                state.Previous = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(xamlRoot) as Control;
+        }
+        catch {  }
+
+        if (!state.Wired)
+        {
+            state.Wired = true;
+            overlay.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) =>
+            {
+                if (overlay.Visibility != Visibility.Collapsed) return;
+                var prev = state.Previous;
+                state.Previous = null;
+                if (prev is null) return;
+                try { prev.Focus(FocusState.Programmatic); } catch {  }
+            });
+        }
+
+
+        try { dialog.UpdateLayout(); } catch {  }
+        if (TryFocusFirstFocusable(dialog)) return;
+        if (dialog.Focus(FocusState.Programmatic)) return;
+
+
+        void OnLoaded(object? s, RoutedEventArgs e)
+        {
+            dialog.Loaded -= OnLoaded;
+            if (overlay.Visibility != Visibility.Visible) return;
+            try { dialog.UpdateLayout(); } catch { }
+            if (!TryFocusFirstFocusable(dialog)) dialog.Focus(FocusState.Programmatic);
+        }
+        dialog.Loaded += OnLoaded;
+    }
+
+
+
+    private static bool TryFocusFirstFocusable(DependencyObject scope)
+    {
+        int count;
+        try { count = VisualTreeHelper.GetChildrenCount(scope); }
+        catch { return false; }
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child;
+            try { child = VisualTreeHelper.GetChild(scope, i); }
+            catch { continue; }
+            if (child is Control c && c.IsTabStop && c.IsEnabled && c.Visibility == Visibility.Visible)
+            {
+                bool focused = false;
+                try { focused = c.Focus(FocusState.Programmatic); } catch { focused = false; }
+                if (focused) return true;
+            }
+            if (TryFocusFirstFocusable(child)) return true;
+        }
+        return false;
     }
 
 

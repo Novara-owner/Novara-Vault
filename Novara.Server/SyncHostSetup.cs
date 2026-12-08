@@ -253,18 +253,28 @@ public static class SyncHostSetup
 
         app.Use(async (context, next) =>
         {
-            var path = context.Request.Path;
+
+
+
+            var normalizedPath = NormalizeApiPath(context.Request.Path.Value);
+            var registerPath = NormalizeApiPath(SyncApi.ApiPrefix + "/devices/register");
+            var keywrapPath = NormalizeApiPath(SyncApi.ApiPrefix + "/space/keywrap");
             long? limit = null;
-            if (path.Equals(new PathString(SyncApi.ApiPrefix + "/devices/register"), StringComparison.OrdinalIgnoreCase))
+            var bareLimit = false;
+            if (normalizedPath == registerPath)
                 limit = 16 * 1024;
-            else if (path.Equals(new PathString(SyncApi.ApiPrefix + "/space/keywrap"), StringComparison.OrdinalIgnoreCase))
+            else if (normalizedPath == keywrapPath)
+            {
                 limit = SyncServerOptions.KeyWrapMaxBytes;
+                bareLimit = true;
+            }
+
             if (limit is { } max)
             {
-                var sizeFeature = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
-                if (sizeFeature is { IsReadOnly: false })
-                    sizeFeature.MaxRequestBodySize = max;
-                else if (context.Request.ContentLength is long declared && declared > max)
+
+
+
+                if (context.Request.ContentLength is long declared && declared > max)
                 {
                     context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
                     context.Response.ContentType = "application/json";
@@ -272,9 +282,15 @@ public static class SyncHostSetup
                     {
                         Error = SyncErrorCodes.ToWire(SyncErrorCode.PayloadTooLarge),
                         Message = "request body exceeds the endpoint limit",
+                        LimitBytes = bareLimit ? (long?)null : max,
                     }, ErrorJson));
                     return;
                 }
+
+
+                var sizeFeature = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+                if (sizeFeature is { IsReadOnly: false })
+                    sizeFeature.MaxRequestBodySize = max;
             }
 
             await next();
@@ -330,7 +346,32 @@ public static class SyncHostSetup
     {
         if (socketPeer is null || !IPAddress.IsLoopback(socketPeer)) return false;
         if (forwardedHeadersPresent) return false;
-        return host is "localhost" or "127.0.0.1" or "::1";
+        if (string.IsNullOrEmpty(host)) return false;
+        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
+
+
+        var candidate = host.Length >= 2 && host[0] == '[' && host[^1] == ']' ? host[1..^1] : host;
+        return IPAddress.TryParse(candidate, out var parsed) && IPAddress.IsLoopback(parsed);
+    }
+
+
+    private static string NormalizeApiPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return "/";
+        var sb = new System.Text.StringBuilder(path!.Length);
+        var prevSlash = false;
+        foreach (var ch in path)
+        {
+            if (ch == '/')
+            {
+                if (prevSlash) continue;
+                prevSlash = true;
+            }
+            else prevSlash = false;
+            sb.Append(ch);
+        }
+        var collapsed = sb.ToString().TrimEnd('/');
+        return collapsed.Length == 0 ? "/" : collapsed.ToLowerInvariant();
     }
 
 
@@ -398,9 +439,17 @@ public static class SyncHostSetup
 
     public static string? ValidateWebRoot(string webRoot, string dataRoot)
     {
-        var web = NormalizedFullPath(webRoot);
-        var data = NormalizedFullPath(dataRoot);
-        if (web is null || data is null) return null;
+
+
+
+
+
+        var web = RealPath(webRoot);
+        if (web is null)
+            return $"the web root ({webRoot}) could not be resolved to a real path, so this check cannot prove /web is safe";
+        var data = RealPath(dataRoot);
+        if (data is null)
+            return $"the data directory ({dataRoot}) could not be resolved to a real path, so this check cannot prove /web is safe";
 
 
 
@@ -427,6 +476,8 @@ public static class SyncHostSetup
         if (FirstReparsePoint(web) is string link)
             return $"the web root contains a link ({link}), and /web would serve whatever it points at - "
                 + "which this check cannot prove is not the data directory";
+
+
 
         return null;
     }
@@ -486,6 +537,65 @@ public static class SyncHostSetup
     private static string? NormalizedFullPath(string path)
     {
         try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
+        catch (Exception) { return null; }
+    }
+
+
+
+
+
+
+
+
+
+
+
+    private static string? RealPath(string path)
+    {
+        var full = NormalizedFullPath(path);
+        if (full is null) return null;
+
+        var root = Path.GetPathRoot(full);
+        if (string.IsNullOrEmpty(root)) return null;
+
+        var current = Path.TrimEndingDirectorySeparator(root);
+        if (current.Length == 0) current = root;
+        var rest = full.Length > root.Length ? full[root.Length..] : "";
+        var segments = rest.Split(
+            new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+            StringSplitOptions.RemoveEmptyEntries);
+
+        foreach (var segment in segments)
+        {
+            current = Path.Combine(current, segment);
+            var resolved = ResolveOneLink(current);
+            if (resolved is null) return null;
+            current = resolved;
+        }
+
+        return Path.TrimEndingDirectorySeparator(current);
+    }
+
+
+
+    private static string? ResolveOneLink(string path)
+    {
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(path); }
+        catch (FileNotFoundException) { return path; }
+        catch (DirectoryNotFoundException) { return path; }
+        catch (Exception) { return null; }
+
+        if ((attributes & FileAttributes.ReparsePoint) == 0) return path;
+
+        try
+        {
+            FileSystemInfo info = (attributes & FileAttributes.Directory) != 0
+                ? new DirectoryInfo(path)
+                : new FileInfo(path);
+            var target = info.ResolveLinkTarget(returnFinalTarget: true);
+            return target is null ? null : NormalizedFullPath(target.FullName);
+        }
         catch (Exception) { return null; }
     }
 

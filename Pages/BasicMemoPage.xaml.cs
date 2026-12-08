@@ -1,5 +1,6 @@
 ﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -67,6 +68,17 @@ public sealed partial class BasicMemoPage : Page
     private HashSet<Border> _starredEntries = new();
     private Dictionary<Border, FrameworkElement> _entryStarIcons = new();
     private Dictionary<Border, (string type, string name, string keyInfo, List<(string, string, bool)> fields)> _entryData = new();
+
+    private const string ModelIdFieldLabel = "模型 ID";
+    private const string ModelStarFieldLabel = "模型星标";
+    private static bool IsHiddenModelField(string label) => label is ModelIdFieldLabel or ModelStarFieldLabel;
+    private Border? _modelManageCard;
+    private readonly List<string> _modelManageOfficialModels = new();
+    private readonly HashSet<string> _modelManageOfficialStars = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _modelCustomStars = new(StringComparer.Ordinal);
+    private HashSet<string>? _modelCustomStarsSnapshot;
+    private List<string>? _modelCustomValuesSnapshot;
+    private bool _modelManageFetching;
     private readonly Dictionary<Border, bool> _entryExpand = new();
 
 
@@ -95,6 +107,9 @@ public sealed partial class BasicMemoPage : Page
     private Border? _apiDiagCard;
     private System.Threading.CancellationTokenSource? _apiDiagCts;
     private System.Action? _apiConfirmProceed;
+    private Border? _apiConfirmCard;
+    private readonly List<(string Id, ToggleButton Chip, bool Custom)> _apiConfirmChips = new();
+    private int _apiConfirmModelGen;
     private bool _apiConfirmHiding;
     private System.Threading.CancellationTokenSource? _relayProbeCts;
     private Storyboard? _relayProbePulse;
@@ -159,7 +174,6 @@ public sealed partial class BasicMemoPage : Page
 
 
 
-        AttachRelayProbeDisclaimer(RelayProbeDisclaimer2Text);
         AttachRelayProbeDisclaimer(RelayProbeResultDisclaimer2Text);
     }
 
@@ -169,7 +183,11 @@ public sealed partial class BasicMemoPage : Page
         target.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = App.GetString("Memo_RelayProbe_Disclaimer2") });
         if (!App.CurrentLanguage.StartsWith("zh"))
             target.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = " " });
-        var guideLink = new Microsoft.UI.Xaml.Documents.Hyperlink { Foreground = App.GetBrush("AppPrimaryButtonBrush") };
+        var guideLink = new Microsoft.UI.Xaml.Documents.Hyperlink
+        {
+            Foreground = App.GetBrush("AppPrimaryButtonBrush"),
+            UnderlineStyle = Microsoft.UI.Xaml.Documents.UnderlineStyle.None,
+        };
         guideLink.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = App.GetString("Memo_RelayProbe_DatasetGuide") });
         guideLink.Click += RelayProbeDatasetGuide_Click;
         target.Inlines.Add(guideLink);
@@ -240,7 +258,9 @@ private MenuFlyout BuildContextMenu()
             Text = App.GetString("Menu_Edit"),
             Icon = new PathIcon { Data = App.CreateGeometry(IconData.Edit[0] + " " + IconData.Edit[1]), Foreground = App.GetBrush("IconForegroundBrush") }
         };
-        editItem.Click += (s, e) => { if (!IsLiveGroupCard(card)) return; _currentGroupCard = card; OpenEditGroupDialog(); };
+
+
+        editItem.Click += (s, e) => { menu.Hide(); DispatcherQueue.TryEnqueue(() => { if (!IsLiveGroupCard(card)) return; _currentGroupCard = card; OpenEditGroupDialog(); }); };
 
         var newEntryItem = new MenuFlyoutItem
         {
@@ -249,7 +269,8 @@ private MenuFlyout BuildContextMenu()
             Icon = new PathIcon { Data = App.CreateGeometry(IconData.NewEntry[0] + " " + IconData.NewEntry[1]), Foreground = App.GetBrush("IconForegroundBrush") }
         };
 
-        newEntryItem.Click += (s, e) => { if (!IsLiveGroupCard(card)) return; _targetGroupCard = card; OpenNewEntryDialog(keepTargetGroup: true); };
+
+        newEntryItem.Click += (s, e) => { menu.Hide(); DispatcherQueue.TryEnqueue(() => { if (!IsLiveGroupCard(card)) return; _targetGroupCard = card; OpenNewEntryDialog(keepTargetGroup: true); }); };
 
         var pinItem = new MenuFlyoutItem
         {
@@ -276,7 +297,8 @@ private MenuFlyout BuildContextMenu()
             Foreground = App.GetBrush("AppDangerTextBrush"),
             Icon = new PathIcon { Data = App.CreateGeometry(IconData.SoftDelete), Foreground = App.GetBrush("AppDangerTextBrush") }
         };
-        deleteItem.Click += (s, e) => { if (!IsLiveGroupCard(card)) return; _currentGroupCard = card; OpenDeleteConfirmDialog(isGroup: true); };
+
+        deleteItem.Click += (s, e) => { menu.Hide(); DispatcherQueue.TryEnqueue(() => { if (!IsLiveGroupCard(card)) return; _currentGroupCard = card; OpenDeleteConfirmDialog(isGroup: true); }); };
 
         menu.Items.Add(pinItem);
         menu.Items.Add(starItem);
@@ -832,8 +854,8 @@ private MenuFlyout BuildContextMenu()
 
     private void ContentGrid_ContextRequested(UIElement sender, ContextRequestedEventArgs args)
     {
-        if (args.TryGetPosition(sender, out var point))
-            _contextMenu.ShowAt(sender, point);
+        var pos = args.TryGetPosition(sender, out var point) ? point : new Point(0, 0);
+        App.ShowContextMenuDeferred((FrameworkElement)sender, pos, () => _contextMenu);
     }
 
     private void OpenNewGroupDialog(bool keepPendingMove = false)
@@ -1320,7 +1342,8 @@ private MenuFlyout BuildContextMenu()
         var emptyStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Spacing = 8 };
 
 
-        emptyStack.Children.Add(new TextBlock { Text = "\uE721", FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 28, Foreground = App.GetBrush("AppTextTertiaryBrush"), HorizontalAlignment = HorizontalAlignment.Center });
+
+        emptyStack.Children.Add(new TextBlock { Text = "\uE721", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 28, Foreground = App.GetBrush("AppTextTertiaryBrush"), HorizontalAlignment = HorizontalAlignment.Center });
         emptyStack.Children.Add(new TextBlock { Text = App.GetString("Memo_Group_Empty_Tip"), HorizontalAlignment = HorizontalAlignment.Center, FontSize = 13, Foreground = App.GetBrush("AppTextSecondaryBrush") });
         emptyStack.Children.Add(new TextBlock { Text = App.GetString("Memo_Group_Empty_Hint"), HorizontalAlignment = HorizontalAlignment.Center, FontSize = 12, Foreground = App.GetBrush("AppTextTertiaryBrush") });
         emptyHint.Children.Add(emptyStack);
@@ -1338,13 +1361,15 @@ private MenuFlyout BuildContextMenu()
             borderBrush.Color.G,
             borderBrush.Color.B);
         var baseBorderColor = borderBrush.Color;
-        card.PointerEntered += (s, e) => { if (_dragging) return; if (card.BorderBrush is SolidColorBrush sb) sb.Color = hoverBorderColor; if (App.IsAnimationsEnabled && card.RenderTransform is TranslateTransform) { var st = new Storyboard(); var la = new DoubleAnimation { To = -3, Duration = TimeSpan.FromMilliseconds(200), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; Storyboard.SetTarget(la, translate); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); } };
-        card.PointerExited += (s, e) => { if (_dragging) return; if (card.BorderBrush is SolidColorBrush sb) sb.Color = baseBorderColor; if (App.IsAnimationsEnabled && card.RenderTransform is TranslateTransform) { var st = new Storyboard(); var la = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(300), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; Storyboard.SetTarget(la, translate); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); } };
+        card.PointerEntered += (s, e) => { if (_dragging) return; if (card.BorderBrush is SolidColorBrush sb) sb.Color = hoverBorderColor; if (App.IsAnimationsEnabled && App.IsHoverLiftEnabled && card.RenderTransform is TranslateTransform) { var st = new Storyboard(); var la = new DoubleAnimation { To = -3, Duration = TimeSpan.FromMilliseconds(200), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; Storyboard.SetTarget(la, translate); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); } };
+        card.PointerExited += (s, e) => { if (_dragging) return; if (card.BorderBrush is SolidColorBrush sb) sb.Color = baseBorderColor; if (App.IsAnimationsEnabled && App.IsHoverLiftEnabled && card.RenderTransform is TranslateTransform) { var st = new Storyboard(); var la = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(300), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; Storyboard.SetTarget(la, translate); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); } };
         card.ContextRequested += (s, e) =>
         {
 
             if (ReferenceEquals(_pressArmedCard, card) || (_dragging && ReferenceEquals(_dragCard, card))) { e.Handled = true; return; }
-            e.Handled = true; _currentGroupCard = card; bool ip = card == _pinnedGroupCard; bool starred = _starredCards.Contains(card); var m = BuildGroupCardContextMenu(card, ip, starred); if (e.TryGetPosition(card, out var p)) m.ShowAt(card, p);
+            e.Handled = true; _currentGroupCard = card; bool ip = card == _pinnedGroupCard; bool starred = _starredCards.Contains(card);
+            var pos = e.TryGetPosition(card, out var p) ? p : new Point(0, 0);
+            App.ShowContextMenuDeferred(card, pos, () => BuildGroupCardContextMenu(card, ip, starred));
         };
         AttachCardDrag(card);
         return card;
@@ -1559,6 +1584,7 @@ private MenuFlyout BuildContextMenu()
             if (EntryNameTextBox.Text.Trim() != _editOrigName) return true;
             foreach (var label in labels)
             {
+                if (IsHiddenModelField(label)) continue;
                 string cur = FieldSlotFor(type, label)?.Text.Trim() ?? "";
                 string orig = _editOrigFields.FirstOrDefault(f => f.label == label).value ?? "";
                 if (cur != orig) return true;
@@ -1588,7 +1614,7 @@ private MenuFlyout BuildContextMenu()
             OnCardHeaderClick(card);
         };
         var rootGrid = new Grid(); rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var mainRow = new Grid(); mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var mainRow = new Grid(); mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var typeIconViewbox = new Viewbox { Width = 24, Height = 24, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 10, 0), Child = new PathIcon { Data = typeIconGeom, Foreground = App.GetBrush("IconForegroundBrush") } };
         Grid.SetColumn(typeIconViewbox, 0);
         var infoPanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
@@ -1637,8 +1663,15 @@ private MenuFlyout BuildContextMenu()
 
 
         Button? apiDetectBtn = null;
+        Button? modelManageBtn = null;
         if (type == "API Key")
         {
+            var manageBtnContent = new Viewbox { Width = 16, Height = 16, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = new PathIcon { Data = App.CreateGeometry(string.Join(" ", IconData.ModelManage)), Foreground = App.GetBrush("IconForegroundBrush") } };
+            modelManageBtn = new Button { Width = 32, Height = 32, Style = (Style)Application.Current.Resources["NovaraIconButtonStyle"], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Content = manageBtnContent, IsTabStop = false };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(modelManageBtn, App.GetString("Memo_ModelManage_Button"));
+            modelManageBtn.Click += (_, _) => ShowModelManageDialog(card);
+            Grid.SetColumn(modelManageBtn, 4);
+
             var detectBtnContent = new Viewbox { Width = 16, Height = 16, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = new PathIcon { Data = App.CreateGeometry(IconData.ApiDetect), Foreground = App.GetBrush("IconForegroundBrush") } };
             apiDetectBtn = new Button { Width = 32, Height = 32, Style = (Style)Application.Current.Resources["NovaraIconButtonStyle"], VerticalAlignment = VerticalAlignment.Center, Content = detectBtnContent, IsTabStop = false };
 
@@ -1659,7 +1692,7 @@ private MenuFlyout BuildContextMenu()
             historyMi.Click += (s2, e2) => ShowApiProbeHistoryOverlay();
             detectMenu.Items.Add(quickMi); detectMenu.Items.Add(normalMi); detectMenu.Items.Add(deepMi); detectMenu.Items.Add(historyMi);
             apiDetectBtn.Flyout = detectMenu;
-            Grid.SetColumn(apiDetectBtn, 4);
+            Grid.SetColumn(apiDetectBtn, 5);
         }
 
 
@@ -1672,43 +1705,14 @@ private MenuFlyout BuildContextMenu()
             openSiteBtn.Click += (_, _) => OpenWebsite(keyInfo);
             Grid.SetColumn(openSiteBtn, 4);
         }
-        mainRow.Children.Add(typeIconViewbox); mainRow.Children.Add(infoPanel); mainRow.Children.Add(entryPinIcon); mainRow.Children.Add(entryStarIcon); if (apiDetectBtn != null) mainRow.Children.Add(apiDetectBtn); if (openSiteBtn != null) mainRow.Children.Add(openSiteBtn); Grid.SetRow(mainRow, 0);
+        mainRow.Children.Add(typeIconViewbox); mainRow.Children.Add(infoPanel); mainRow.Children.Add(entryPinIcon); mainRow.Children.Add(entryStarIcon); if (modelManageBtn != null) mainRow.Children.Add(modelManageBtn); if (apiDetectBtn != null) mainRow.Children.Add(apiDetectBtn); if (openSiteBtn != null) mainRow.Children.Add(openSiteBtn); Grid.SetRow(mainRow, 0);
         _entryPinIcons[card] = entryPinIcon;
         _entryStarIcons[card] = entryStarIcon;
         _entryData[card] = (type, name, keyInfo, fields);
         var divider2 = new Border { Height = 1, Background = App.GetBrush("AppBorderBrush"), Opacity = 0.3, Margin = new Thickness(0, 0, 0, 10) }; Grid.SetRow(divider2, 0);
         var fieldsPanel = new StackPanel { Spacing = 14 };
-        foreach (var (label, value, canCopy) in fields)
-        {
-            if (label == "TOTP") { fieldsPanel.Children.Add(BuildTotpRow(value)); continue; }
-            var row = new Grid { ColumnSpacing = 8 }; row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.Children.Add(new TextBlock { Text = FieldLabelText(label), FontSize = 12, Foreground = App.GetBrush("AppTextSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center });
-            var recess = new Border { Background = App.GetBrush("AppSurfaceBrush"), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 6) }; Grid.SetColumn(recess, 1);
-            var innerGrid = new Grid { MinHeight = 24 }; innerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); innerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            bool maskedField = IsMaskedLabel(label) && !string.IsNullOrWhiteSpace(value);
-            var valueText = new TextBlock { Text = maskedField ? FieldMask : value, FontSize = 12, CharacterSpacing = maskedField ? 150 : App.GetCharacterSpacing(value, 150), Foreground = App.GetBrush("AppTextPrimaryBrush"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-            if (maskedField)
-            {
-
-
-
-
-
-                valueText.Tag = value;
-                var tapSurface = new Border { Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)), Child = valueText };
-                tapSurface.Tapped += (_, _) =>
-                {
-                    if (valueText.Tag is not string original) return;
-                    valueText.Text = original;
-                    valueText.CharacterSpacing = App.GetCharacterSpacing(original, 150);
-                };
-                maskedTexts.Add(valueText);
-                innerGrid.Children.Add(tapSurface);
-            }
-            else innerGrid.Children.Add(valueText);
-            if (canCopy) { var cb = new Button { Width = 24, Height = 24, Style = (Style)Application.Current.Resources["NovaraIconButtonStyle"], Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)), BorderThickness = new Thickness(0), Padding = new Thickness(4), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0), Tag = value, IsTabStop = false, Content = new Viewbox { Width = 12, Height = 12, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, Child = new PathIcon { Data = App.CreateGeometry(IconData.Copy), Foreground = App.GetBrush("IconForegroundBrush") } } }; cb.Click += CopyToClipboardButton_Click; Grid.SetColumn(cb, 1); innerGrid.Children.Add(cb); }
-            recess.Child = innerGrid; row.Children.Add(recess); fieldsPanel.Children.Add(row);
-        }
+        card.Tag = fieldsPanel;
+        BuildEntryFieldRows(fieldsPanel, fields, maskedTexts);
         Grid.SetRow(fieldsPanel, 1); expandedGrid.Children.Add(divider2); expandedGrid.Children.Add(fieldsPanel); Grid.SetRow(expandedGrid, 1);
         rootGrid.Children.Add(mainRow); rootGrid.Children.Add(expandedGrid); card.Child = rootGrid;
 
@@ -1722,84 +1726,29 @@ private MenuFlyout BuildContextMenu()
             borderBrush.Color.G,
             borderBrush.Color.B);
         var baseBorderColor = borderBrush.Color;
-        card.PointerEntered += (s, e) => { e.Handled = true; if (_dragging) return; if (card.BorderBrush is SolidColorBrush sb) sb.Color = hoverBorderColor; if (App.IsAnimationsEnabled && card.RenderTransform is TranslateTransform) { var st = new Storyboard(); var la = new DoubleAnimation { To = -3, Duration = TimeSpan.FromMilliseconds(200), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; Storyboard.SetTarget(la, translate); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); } };
-        card.PointerExited += (s, e) => { e.Handled = true; if (_dragging) return; if (card.BorderBrush is SolidColorBrush sb) sb.Color = baseBorderColor; if (App.IsAnimationsEnabled && card.RenderTransform is TranslateTransform) { var st = new Storyboard(); var la = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(300), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; Storyboard.SetTarget(la, translate); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); } };
+        card.PointerEntered += (s, e) => { e.Handled = true; if (_dragging) return; if (card.BorderBrush is SolidColorBrush sb) sb.Color = hoverBorderColor; if (App.IsAnimationsEnabled && App.IsHoverLiftEnabled && card.RenderTransform is TranslateTransform) { var st = new Storyboard(); var la = new DoubleAnimation { To = -3, Duration = TimeSpan.FromMilliseconds(200), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; Storyboard.SetTarget(la, translate); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); } };
+        card.PointerExited += (s, e) => { e.Handled = true; if (_dragging) return; if (card.BorderBrush is SolidColorBrush sb) sb.Color = baseBorderColor; if (App.IsAnimationsEnabled && App.IsHoverLiftEnabled && card.RenderTransform is TranslateTransform) { var st = new Storyboard(); var la = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(300), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; Storyboard.SetTarget(la, translate); Storyboard.SetTargetProperty(la, "Y"); st.Children.Add(la); st.Begin(); } };
 
         card.ContextRequested += (s, e) =>
         {
             if (ReferenceEquals(_pressArmedCard, card) || (_dragging && ReferenceEquals(_dragCard, card))) { e.Handled = true; return; }
             e.Handled = true;
+            var menuPos = e.TryGetPosition(card, out var p) ? p : new Point(0, 0);
+            App.ShowContextMenuDeferred(card, menuPos, BuildMenu);
+
+            MenuFlyout BuildMenu()
+            {
             var m = new MenuFlyout();
             m.MenuFlyoutPresenterStyle = (Style)Application.Current.Resources["GlassMenuFlyoutPresenterStyle"];
 
             var editMi = new MenuFlyoutItem { Style = (Style)Application.Current.Resources["GlassMenuFlyoutItemStyle"], Text = App.GetString("Menu_Edit"), Icon = new PathIcon { Data = App.CreateGeometry(IconData.Edit[0] + " " + IconData.Edit[1]), Foreground = App.GetBrush("IconForegroundBrush") } };
             editMi.Click += (s2, e2) =>
             {
-                if (!_entryData.ContainsKey(card)) return;
-                _editingEntryCard = card;
-                var d = _entryData[card];
-
-                _editOrigName = d.name;
-                _editOrigIcon = _entryIconKeys.TryGetValue(card, out var oik) ? oik : "";
-                _editOrigFields = d.fields.Select(f => (label: f.Item1, value: f.Item2)).ToList();
-                _selectedEntryType = d.type;
-                NewEntryDialogTitle.Text = App.GetString("Memo_Entry_EditTitle");
-                EntryTypeSection.Visibility = Visibility.Collapsed;
-                OpenNewEntryDialog(keepEditing: true);
-
-                _selectedEntryType = d.type;
-                EntryTypeButtonText.Text = TypeLabel(d.type);
-                EntryTypeButtonText.Foreground = App.GetBrush("AppTextPrimaryBrush");
-                try { ApplyEntryFormLayout(d.type); }
-                catch (System.Runtime.InteropServices.COMException)
-                {
-
-                    ApplyEntryFormLayout(d.type);
-                }
-                if (d.type == "自定义")
-                {
-                    CustomNameTextBox.Text = d.name;
 
 
-
-
-                    var infoFields = d.fields.Where(f => f.Item1 != "TOTP").ToList();
-                    CustomInfoTextBox_0.Text = infoFields.Count > 0 ? infoFields[0].Item2 : "";
-                    TotpTextBox.Text = d.fields.FirstOrDefault(f => f.Item1 == "TOTP").Item2 ?? "";
-
-
-                    ClearEntryIconSelection();
-                    _entrySelectedIcon = _entryIconKeys.TryGetValue(card, out var ik) ? ik : "";
-                    if (!string.IsNullOrEmpty(_entrySelectedIcon) && _entryIconRing != null)
-                    {
-
-                        if (_entryIconRing.FindByTag(_entrySelectedIcon) is Border match) _entryIconRing.CenterTo(match);
-                        _entryIconRing.Highlight(_entrySelectedIcon);
-                    }
-
-                    CustomInfoDynamicPanel.Children.Clear();
-                    _customInfoCount = 1;
-                    for (int i = 1; i < infoFields.Count; i++)
-                    {
-                        var dtb = CreateCustomInfoTextBox(_customInfoCount);
-                        dtb.Text = infoFields[i].Item2;
-                        CustomInfoDynamicPanel.Children.Add(dtb);
-                        _customInfoCount++;
-                    }
-                    UpdateCustomInfoButtonVisibility();
-                }
-                else
-                {
-                    EntryNameTextBox.Text = d.name;
-                    foreach (var f in d.fields)
-                    {
-                        if (f.Item1 == "TOTP") { TotpTextBox.Text = f.Item2; continue; }
-                        var slot = FieldSlotFor(d.type, f.Item1);
-                        if (slot != null) slot.Text = f.Item2;
-                    }
-                }
-
-                UpdateNewEntryConfirmState();
+                m.Hide();
+                try { DispatcherQueue.TryEnqueue(() => BeginEditEntry(card)); }
+                catch (Exception ex) { CrashLogger.LogNote("MemoEditMenu", ex.Message); }
             };
 
             bool entryPinned = _pinnedEntryCards.Contains(card);
@@ -1862,7 +1811,8 @@ private MenuFlyout BuildContextMenu()
 
             var sep = new MenuFlyoutSeparator();
             var delMi = new MenuFlyoutItem { Style = (Style)Application.Current.Resources["GlassMenuFlyoutItemStyle"], Text = App.GetString("Menu_Delete"), Foreground = App.GetBrush("AppDangerTextBrush"), Icon = new PathIcon { Data = App.CreateGeometry(IconData.SoftDelete), Foreground = App.GetBrush("AppDangerTextBrush") } };
-            delMi.Click += (s2, e2) => { _currentEntryCard = card; OpenDeleteConfirmDialog(isGroup: false); };
+
+            delMi.Click += (s2, e2) => { m.Hide(); DispatcherQueue.TryEnqueue(() => { _currentEntryCard = card; OpenDeleteConfirmDialog(isGroup: false); }); };
 
             m.Items.Add(pinMi);
             m.Items.Add(starMi);
@@ -1872,11 +1822,105 @@ private MenuFlyout BuildContextMenu()
             m.Items.Add(editMi);
             m.Items.Add(sep);
             m.Items.Add(delMi);
-            if (e.TryGetPosition(card, out var p)) m.ShowAt(card, p);
+            return m;
+            }
         };
 
         AttachCardDrag(card);
         return card;
+    }
+
+
+
+    private void BeginEditEntry(Border card)
+    {
+        try
+        {
+            if (!_entryIds.TryGetValue(card, out var entryId))
+            {
+                App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+                return;
+            }
+            var me = FindEntry(entryId);
+            if (me == null || me.IsDeleted)
+            {
+                App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+                return;
+            }
+
+            _editingEntryCard = card;
+            var type = me.Type;
+            var name = me.Name;
+            var fields = me.Fields.Select(f => (label: f.Label, value: f.Value)).ToList();
+
+            _editOrigName = name;
+            _editOrigIcon = me.IconKey ?? "";
+            _editOrigFields = fields;
+            _selectedEntryType = type;
+            NewEntryDialogTitle.Text = App.GetString("Memo_Entry_EditTitle");
+            EntryTypeSection.Visibility = Visibility.Collapsed;
+            ResetEntryTypeForms();
+
+
+
+            _selectedEntryType = type;
+            EntryTypeButtonText.Text = TypeLabel(type);
+            EntryTypeButtonText.Foreground = App.GetBrush("AppTextPrimaryBrush");
+            try { ApplyEntryFormLayout(type); }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+
+                ApplyEntryFormLayout(type);
+            }
+            if (type == "自定义")
+            {
+                CustomNameTextBox.Text = name;
+
+                var infoFields = fields.Where(f => f.label != "TOTP").ToList();
+                CustomInfoTextBox_0.Text = infoFields.Count > 0 ? infoFields[0].value : "";
+                TotpTextBox.Text = fields.FirstOrDefault(f => f.label == "TOTP").value ?? "";
+
+
+                ClearEntryIconSelection();
+                _entrySelectedIcon = me.IconKey ?? "";
+                if (!string.IsNullOrEmpty(_entrySelectedIcon) && _entryIconRing != null)
+                {
+                    if (_entryIconRing.FindByTag(_entrySelectedIcon) is Border match) _entryIconRing.CenterTo(match);
+                    _entryIconRing.Highlight(_entrySelectedIcon);
+                }
+
+                CustomInfoDynamicPanel.Children.Clear();
+                _customInfoCount = 1;
+                for (int i = 1; i < infoFields.Count; i++)
+                {
+                    var dtb = CreateCustomInfoTextBox(_customInfoCount);
+                    dtb.Text = infoFields[i].value;
+                    CustomInfoDynamicPanel.Children.Add(dtb);
+                    _customInfoCount++;
+                }
+                UpdateCustomInfoButtonVisibility();
+            }
+            else
+            {
+                EntryNameTextBox.Text = name;
+                foreach (var f in fields)
+                {
+                    if (IsHiddenModelField(f.label)) continue;
+                    if (f.label == "TOTP") { TotpTextBox.Text = f.value; continue; }
+                    var slot = FieldSlotFor(type, f.label);
+                    if (slot != null) slot.Text = f.value;
+                }
+            }
+
+            UpdateNewEntryConfirmState();
+            OpenNewEntryDialog(keepEditing: true, skipFormReset: true);
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogNote("MemoEditForm", ex.Message);
+            App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+
+        }
     }
 
 
@@ -1914,7 +1958,18 @@ private MenuFlyout BuildContextMenu()
 
     private void CopyToClipboardButton_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button btn && btn.Tag is string text) { var dp = new DataPackage(); dp.SetText(text); try { Clipboard.SetContent(dp); App.ShowToast(App.GetString("Common_Toast_Copied")); } catch { App.ShowToast(App.GetString("Common_Toast_CopyFail"), ToastTone.Error); } }
+        if (sender is Button btn && btn.Tag is string text) CopyTextToClipboard(text);
+    }
+
+    private void CopyTextToClipboard(string text)
+    {
+
+
+        if ((text ?? "").Trim().Length == 0) return;
+        var dp = new DataPackage();
+        dp.SetText(text ?? "");
+        try { Clipboard.SetContent(dp); App.ShowToast(App.GetString("Common_Toast_Copied")); }
+        catch { App.ShowToast(App.GetString("Common_Toast_CopyFail"), ToastTone.Error); }
     }
 
     private void OpenWebsite(string url)
@@ -2273,6 +2328,15 @@ private MenuFlyout BuildContextMenu()
         EntryNameTextBox.Text = "";
         TotpTextBox.Text = ""; TotpStatus.Text = ""; TotpStatus.Visibility = Visibility.Collapsed;
         UpdateGenerateButtons(type);
+
+        FormField4TextBox.AcceptsReturn = false;
+        FormField4TextBox.TextWrapping = TextWrapping.NoWrap;
+        FormField4TextBox.MaxLength = 500;
+        FormField4TextBox.MinHeight = 32;
+        FormField4TextBox.MaxHeight = double.PositiveInfinity;
+        ScrollViewer.SetVerticalScrollBarVisibility(FormField4TextBox, ScrollBarVisibility.Disabled);
+        FormField4Hint.Text = "";
+        FormField4Hint.Visibility = Visibility.Collapsed;
         switch (type)
         {
             case "邮箱":
@@ -2289,7 +2353,6 @@ private MenuFlyout BuildContextMenu()
             case "API Key":
                 FormField2Label.Text = App.GetString("Memo_Type_ApiKey"); FormField2TextBox.PlaceholderText = App.GetString("Memo_Field_ApiKeyPh"); FormField2Section.Visibility = Visibility.Visible;
                 FormField3Label.Text = App.GetString("Memo_Field_Url"); FormField3TextBox.PlaceholderText = App.GetString("Memo_Field_UrlPh"); FormField3Section.Visibility = Visibility.Visible;
-                FormField4Label.Text = App.GetString("Memo_Field_ModelId"); FormField4TextBox.PlaceholderText = App.GetString("Memo_Field_ModelIdPh"); FormField4Section.Visibility = Visibility.Visible;
                 FormField5Label.Text = App.GetString("Memo_Field_Note"); FormField5TextBox.PlaceholderText = App.GetString("Memo_Field_NotePh"); FormField5Section.Visibility = Visibility.Visible;
                 break;
             case "网站":
@@ -2562,6 +2625,40 @@ private MenuFlyout BuildContextMenu()
         TotpStatus.Visibility = Visibility.Visible;
     }
 
+    private void BuildEntryFieldRows(StackPanel fieldsPanel, List<(string label, string value, bool canCopy)> fields, List<TextBlock> maskedTexts)
+    {
+        fieldsPanel.Children.Clear();
+        maskedTexts.Clear();
+        foreach (var (label, value, canCopy) in fields)
+        {
+            if (IsHiddenModelField(label)) continue;
+            if (label == "TOTP") { fieldsPanel.Children.Add(BuildTotpRow(value)); continue; }
+            var row = new Grid { ColumnSpacing = 8 }; row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(new TextBlock { Text = FieldLabelText(label), FontSize = 12, Foreground = App.GetBrush("AppTextSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center });
+            var recess = new Border { Background = App.GetBrush("AppSurfaceBrush"), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 6) }; Grid.SetColumn(recess, 1);
+            var innerGrid = new Grid { MinHeight = 24 }; innerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); innerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            bool maskedField = IsMaskedLabel(label) && !string.IsNullOrWhiteSpace(value);
+            var displayValue = value;
+            var valueText = new TextBlock { Text = maskedField ? FieldMask : displayValue, FontSize = 12, CharacterSpacing = maskedField ? 150 : App.GetCharacterSpacing(displayValue, 150), Foreground = App.GetBrush("AppTextPrimaryBrush"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            if (maskedField)
+            {
+                valueText.Tag = value;
+                var tapSurface = new Border { Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)), Child = valueText };
+                tapSurface.Tapped += (_, _) =>
+                {
+                    if (valueText.Tag is not string original) return;
+                    valueText.Text = original;
+                    valueText.CharacterSpacing = App.GetCharacterSpacing(original, 150);
+                };
+                maskedTexts.Add(valueText);
+                innerGrid.Children.Add(tapSurface);
+            }
+            else innerGrid.Children.Add(valueText);
+            if (canCopy) { var cb = new Button { Width = 24, Height = 24, Style = (Style)Application.Current.Resources["NovaraIconButtonStyle"], Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)), BorderThickness = new Thickness(0), Padding = new Thickness(4), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0), Tag = value, IsTabStop = false, Content = new Viewbox { Width = 12, Height = 12, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, Child = new PathIcon { Data = App.CreateGeometry(IconData.Copy), Foreground = App.GetBrush("IconForegroundBrush") } } }; cb.Click += CopyToClipboardButton_Click; Grid.SetColumn(cb, 1); innerGrid.Children.Add(cb); }
+            recess.Child = innerGrid; row.Children.Add(recess); fieldsPanel.Children.Add(row);
+        }
+    }
+
     private FrameworkElement BuildTotpRow(string storedValue)
     {
         var row = new Grid { ColumnSpacing = 8 };
@@ -2797,9 +2894,33 @@ private MenuFlyout BuildContextMenu()
                     if (string.IsNullOrWhiteSpace(apiUrlVal)) { _confirming = false; FlashTextBox(FormField3TextBox); return; }
                     fields.Add(("API Key", apiKeyVal, true));
                     fields.Add(("URL", apiUrlVal, true));
-                    if (!string.IsNullOrWhiteSpace(FormField4TextBox.Text)) fields.Add(("模型 ID", FormField4TextBox.Text.Trim(), true));
                     if (!string.IsNullOrWhiteSpace(FormField5TextBox.Text)) fields.Add(("备注", FormField5TextBox.Text.Trim(), true));
                     break;
+            }
+        }
+
+
+        if (isEdit && type == "API Key" && _editingEntryCard != null
+            && _entryData.TryGetValue(_editingEntryCard, out var oldEntryData))
+        {
+            foreach (var f in oldEntryData.fields)
+                if (IsHiddenModelField(f.Item1) && !fields.Any(x => x.Item1 == f.Item1))
+                    fields.Add(f);
+        }
+
+
+
+
+
+        if (isEdit)
+        {
+            var templateLabels = MemoEntryTypes.FieldLabelsFor(type);
+            foreach (var f in _editOrigFields)
+            {
+                if (string.IsNullOrEmpty(f.label)) continue;
+                if (System.Array.IndexOf(templateLabels, f.label) >= 0) continue;
+                if (fields.Any(x => x.Item1 == f.label)) continue;
+                fields.Add((f.label, f.value, true));
             }
         }
 
@@ -3059,7 +3180,7 @@ private MenuFlyout BuildContextMenu()
         App.ShowToast(App.GetString("Common_Toast_Created"));
     }
 
-    public void OpenNewEntryDialog(bool keepEditing = false, bool keepTargetGroup = false)
+    public void OpenNewEntryDialog(bool keepEditing = false, bool keepTargetGroup = false, bool skipFormReset = false)
     {
 
 
@@ -3073,7 +3194,9 @@ private MenuFlyout BuildContextMenu()
         NewEntryDialog.Opacity = 0; NewEntryDialogScrim.Opacity = 0;
         NewEntryDialogTitle.Text = _editingEntryCard != null ? App.GetString("Memo_Entry_EditTitle") : App.GetString("Memo_Entry_NewTitle");
         EntryTypeSection.Visibility = _editingEntryCard != null ? Visibility.Collapsed : Visibility.Visible;
-        ResetEntryTypeForms();
+
+
+        if (!skipFormReset) ResetEntryTypeForms();
         NewEntryDialogOverlay.Visibility = Visibility.Visible; DialogUi.RegisterDialogClamp(MemoRoot, _dialogMap, NewEntryDialogOverlay, NewEntryDialog, _dialogWidthFit);
         DialogDepth.VeilShow();
         Motion.StaggerReset(NewEntryDialog);
@@ -3506,6 +3629,8 @@ private MenuFlyout BuildContextMenu()
 
         if (_renderInProgress) { _renderCts?.Cancel(); App.MainWindow?.RetireTabPage(typeof(BasicMemoPage)); }
         StopRelayProbePulse();
+        StopApiCheckPulse();
+        StopApiDiagPulse();
         foreach (var cts in _flashCtsMap.Values) { cts.Cancel(); cts.Dispose(); }
         _flashCtsMap.Clear();
 
@@ -3526,6 +3651,13 @@ private MenuFlyout BuildContextMenu()
         RelayProbeResultOverlay.Visibility = Visibility.Collapsed;
         _relayProbeVeilHeld = false;
         ApiProbeHistoryOverlay.Visibility = Visibility.Collapsed;
+        ModelManageOverlay.Visibility = Visibility.Collapsed;
+        ModelCustomOverlay.Visibility = Visibility.Collapsed;
+        _modelManageCard = null;
+        _modelManageOfficialModels.Clear();
+        _modelManageOfficialStars.Clear();
+        _modelCustomStars.Clear();
+        _modelManageFetching = false;
         DialogDepth.VeilClear();
         _targetGroupCard = null!;
         _pinnedGroupPriorSlots.Clear();
@@ -3536,6 +3668,8 @@ private MenuFlyout BuildContextMenu()
         _apiCheckCard = null;
         _apiDiagCard = null;
         _apiConfirmProceed = null;
+        _apiConfirmCard = null;
+        _apiConfirmChips.Clear();
         _apiConfirmHiding = false;
         _apiProbeHistoryHiding = false;
         _relayProbeRunningHideGen++;
@@ -3554,6 +3688,8 @@ private MenuFlyout BuildContextMenu()
     private void Page_KeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key != Windows.System.VirtualKey.Escape) return;
+        if (ModelCustomOverlay.Visibility == Visibility.Visible) { CloseModelCustomDialog(); e.Handled = true; return; }
+        if (ModelManageOverlay.Visibility == Visibility.Visible) { CloseModelManageDialog(); e.Handled = true; return; }
 
 
         if (ApiProbeHistoryOverlay.Visibility == Visibility.Visible) { HideApiProbeHistoryOverlay(); e.Handled = true; return; }
@@ -3573,6 +3709,533 @@ private MenuFlyout BuildContextMenu()
 
 
 
+
+
+
+
+
+
+    private async void ShowModelManageDialog(Border card)
+    {
+        if (!_entryData.ContainsKey(card)) return;
+        _modelManageCard = card;
+        _modelManageOfficialModels.Clear();
+        _modelManageFetching = false;
+
+        var stars = ReadModelStars(card);
+        _modelManageOfficialStars.Clear();
+        foreach (var id in stars.Official) _modelManageOfficialStars.Add(id);
+        _modelCustomStars.Clear();
+        foreach (var id in stars.Custom) _modelCustomStars.Add(id);
+
+        ModelManageTitle.Text = App.GetString("Memo_ModelManage_OfficialTitle");
+        ModelManageOfficialHintText.Text = App.GetString("Memo_ModelManage_OfficialHint");
+        ModelManageCloseText.Text = App.GetString("Common_Button_Close");
+        ModelManageCustomText.Text = App.GetString("Memo_ModelManage_CustomButton");
+        ModelManageStatusText.Text = "";
+        ModelManageOfficialPanel.Children.Clear();
+        ModelManageOfficialScroll.Visibility = Visibility.Collapsed;
+        ModelManageOfficialEmptyText.Visibility = Visibility.Collapsed;
+
+        var (url, key, _) = GetApiEntryFields(card);
+        var willFetch = !string.IsNullOrWhiteSpace(url) && !string.IsNullOrWhiteSpace(key);
+        ModelManageStatusText.Visibility = willFetch ? Visibility.Visible : Visibility.Collapsed;
+
+        ModelManageDialogTransform.ScaleX = 0.92;
+        ModelManageDialogTransform.ScaleY = 0.92;
+        ModelManageDialogTransform.TranslateY = 20;
+        ModelManageDialog.Opacity = 0;
+        ModelManageScrim.Opacity = 0;
+        ModelManageOverlay.Visibility = Visibility.Visible;
+        DialogUi.RegisterDialogClamp(MemoRoot, _dialogMap, ModelManageOverlay, ModelManageDialog, _dialogWidthFit);
+        DialogDepth.VeilShow();
+        var show = new Storyboard();
+        var scrimIn = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
+        Storyboard.SetTarget(scrimIn, ModelManageScrim);
+        Storyboard.SetTargetProperty(scrimIn, "Opacity");
+        show.Children.Add(scrimIn);
+        var dialogIn = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(300) };
+        Storyboard.SetTarget(dialogIn, ModelManageDialog);
+        Storyboard.SetTargetProperty(dialogIn, "Opacity");
+        show.Children.Add(dialogIn);
+        Motion.AddDialogShowTransform(show, ModelManageDialogTransform);
+        show.Begin();
+
+        await LoadModelManageOfficialAsync(card);
+    }
+
+    private async System.Threading.Tasks.Task LoadModelManageOfficialAsync(Border card)
+    {
+        if (_modelManageFetching) return;
+        _modelManageFetching = true;
+        ModelManageOfficialEmptyText.Visibility = Visibility.Collapsed;
+
+        var (url, key, _) = GetApiEntryFields(card);
+        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(key))
+        {
+            ShowOfficialEmpty();
+            _modelManageFetching = false;
+            ModelManageStatusText.Text = "";
+            ModelManageStatusText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        ModelManageStatusText.Text = App.GetString("Memo_ModelManage_Syncing");
+        try
+        {
+            var report = await ApiProbeService.ProbeAsync(url, key, recordActivity: false);
+            if (!ReferenceEquals(_modelManageCard, card) || ModelManageOverlay.Visibility != Visibility.Visible) return;
+            if (report.Status == ApiProbeStatus.Success && report.Models.Length > 0)
+            {
+                _modelManageOfficialModels.Clear();
+                var seenModels = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var model in report.Models)
+                {
+                    var id = (model ?? "").Trim();
+                    if (id.Length > 0 && seenModels.Add(id))
+                        _modelManageOfficialModels.Add(id);
+                }
+                BuildOfficialRows();
+            }
+            else
+            {
+                ShowOfficialEmpty();
+            }
+        }
+        catch
+        {
+            ShowOfficialEmpty();
+        }
+        finally
+        {
+            _modelManageFetching = false;
+            if (ReferenceEquals(_modelManageCard, card))
+            {
+                ModelManageStatusText.Text = "";
+                ModelManageStatusText.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    private void ShowOfficialEmpty()
+    {
+        ModelManageOfficialPanel.Children.Clear();
+        ModelManageOfficialScroll.Visibility = Visibility.Collapsed;
+        ModelManageOfficialEmptyText.Text = App.GetString("Memo_ModelManage_OfficialEmpty");
+        ModelManageOfficialEmptyText.Visibility = Visibility.Visible;
+    }
+
+    private List<string> SortOfficialModels(IEnumerable<string> models)
+        => models
+            .OrderByDescending(model => _modelManageOfficialStars.Contains(model))
+            .ThenBy(model => model, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private void BuildOfficialRows()
+    {
+        ModelManageOfficialScroll.Visibility = Visibility.Visible;
+        ModelManageOfficialEmptyText.Visibility = Visibility.Collapsed;
+        var offset = ModelManageOfficialScroll.VerticalOffset;
+        ModelManageOfficialPanel.Children.Clear();
+
+        foreach (var model in SortOfficialModels(_modelManageOfficialModels).Take(200))
+            ModelManageOfficialPanel.Children.Add(CreateOfficialRow(model));
+        ModelManageOfficialScroll.UpdateLayout();
+        ModelManageOfficialScroll.ChangeView(null, offset, null, true);
+    }
+
+    private FrameworkElement CreateOfficialRow(string model)
+    {
+        var row = new Border
+        {
+            Background = App.GetBrush("AppSurfaceBrush"),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(8, 4, 8, 4)
+        };
+        var grid = new Grid { ColumnSpacing = 6 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var starred = _modelManageOfficialStars.Contains(model);
+        var star = new Button
+        {
+            Width = 28,
+            Height = 28,
+            Style = (Style)Application.Current.Resources["NovaraIconButtonStyle"],
+            VerticalAlignment = VerticalAlignment.Center,
+            IsTabStop = false,
+            Content = new Viewbox
+            {
+                Width = 14,
+                Height = 14,
+                Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
+                Child = new PathIcon
+                {
+                    Data = App.CreateGeometry(starred ? IconData.CardStar : IconData.StarOutline),
+                    Foreground = starred ? App.GetBrush("AppPrimaryButtonBrush") : App.GetBrush("IconForegroundBrush")
+                }
+            }
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(star, App.GetString(starred ? "Menu_Unstar" : "Menu_Star"));
+        star.Click += (_, _) => ToggleOfficialStar(model);
+        Grid.SetColumn(star, 1);
+        grid.Children.Add(star);
+
+        var text = new TextBlock
+        {
+            Text = model,
+            FontSize = 12,
+            Foreground = App.GetBrush("AppTextPrimaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        Grid.SetColumn(text, 0);
+        grid.Children.Add(text);
+
+        var copy = new Button
+        {
+            Width = 28,
+            Height = 28,
+            Style = (Style)Application.Current.Resources["NovaraIconButtonStyle"],
+            VerticalAlignment = VerticalAlignment.Center,
+            IsTabStop = false,
+            Content = new Viewbox
+            {
+                Width = 12,
+                Height = 12,
+                Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
+                Child = new PathIcon { Data = App.CreateGeometry(IconData.Copy), Foreground = App.GetBrush("IconForegroundBrush") }
+            }
+        };
+        Grid.SetColumn(copy, 2);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(copy, App.GetString("Memo_ModelManage_Copy"));
+        copy.Click += (_, _) => CopyModelText(model);
+        grid.Children.Add(copy);
+
+        row.Child = grid;
+        return row;
+    }
+
+    private void ToggleOfficialStar(string model)
+    {
+        var card = _modelManageCard;
+        if (card == null) return;
+        if (!_modelManageOfficialStars.Remove(model)) _modelManageOfficialStars.Add(model);
+        UpdateEntryFields(card, (ModelStarFieldLabel, FormatModelStars()));
+        BuildOfficialRows();
+    }
+
+
+    private void ShowModelCustomDialog()
+    {
+        var card = _modelManageCard;
+        if (card == null) return;
+
+        _modelCustomStarsSnapshot = new HashSet<string>(_modelCustomStars, StringComparer.Ordinal);
+
+        ModelCustomTitle.Text = App.GetString("Memo_ModelManage_CustomTitle");
+        ModelCustomHintText.Text = App.GetString("Memo_ModelManage_CustomHint");
+        ModelCustomAddText.Text = App.GetString("Memo_ModelManage_Add");
+        ModelCustomCancelText.Text = App.GetString("Common_Button_Cancel");
+        ModelCustomSaveText.Text = App.GetString("Common_Button_Save");
+        ModelCustomAddTextBox.PlaceholderText = App.GetString("Memo_ModelManage_Placeholder");
+        ModelCustomAddTextBox.Text = "";
+        ModelCustomRowsPanel.Children.Clear();
+
+        var models = GetCustomModels(card);
+
+
+        _modelCustomValuesSnapshot = new List<string>(models);
+        if (models.Count == 0) AddModelCustomRow("");
+        else foreach (var model in models) AddModelCustomRow(model);
+        UpdateModelCustomSaveState();
+
+        ModelCustomDialogTransform.ScaleX = 0.92;
+        ModelCustomDialogTransform.ScaleY = 0.92;
+        ModelCustomDialogTransform.TranslateY = 20;
+        ModelCustomDialog.Opacity = 0;
+        ModelCustomScrim.Opacity = 0;
+        ModelCustomOverlay.Visibility = Visibility.Visible;
+        DialogUi.RegisterDialogClamp(MemoRoot, _dialogMap, ModelCustomOverlay, ModelCustomDialog, _dialogWidthFit);
+        DialogDepth.VeilShow();
+        var show = new Storyboard();
+        var scrimIn = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(250) };
+        Storyboard.SetTarget(scrimIn, ModelCustomScrim);
+        Storyboard.SetTargetProperty(scrimIn, "Opacity");
+        show.Children.Add(scrimIn);
+        var dialogIn = new DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(300) };
+        Storyboard.SetTarget(dialogIn, ModelCustomDialog);
+        Storyboard.SetTargetProperty(dialogIn, "Opacity");
+        show.Children.Add(dialogIn);
+        Motion.AddDialogShowTransform(show, ModelCustomDialogTransform);
+        show.Begin();
+    }
+
+    private TextBox AddModelCustomRow(string value)
+    {
+        var row = new Grid { ColumnSpacing = 6 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var box = new TextBox
+        {
+            Style = (Style)Application.Current.Resources["NovaraTextBoxStyle"],
+            Text = value,
+            FontSize = 13,
+            MinHeight = 36,
+            MaxLength = 500,
+            AcceptsReturn = false,
+            TextWrapping = TextWrapping.NoWrap,
+            PlaceholderText = App.GetString("Memo_ModelManage_Placeholder"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(box, 0);
+        box.TextChanged += (_, _) => UpdateModelCustomSaveState();
+
+        var starred = _modelCustomStars.Contains(value.Trim());
+        var starIcon = new PathIcon
+        {
+            Data = App.CreateGeometry(starred ? IconData.CardStar : IconData.StarOutline),
+            Foreground = starred ? App.GetBrush("AppPrimaryButtonBrush") : App.GetBrush("IconForegroundBrush")
+        };
+        var star = new Button
+        {
+            Width = 28,
+            Height = 28,
+            Style = (Style)Application.Current.Resources["NovaraFlatIconButtonStyle"],
+            VerticalAlignment = VerticalAlignment.Center,
+            IsTabStop = false,
+            Content = new Viewbox { Width = 14, Height = 14, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, Child = starIcon }
+        };
+        Grid.SetColumn(star, 1);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(star, App.GetString(starred ? "Menu_Unstar" : "Menu_Star"));
+        star.Click += (_, _) =>
+        {
+            var text = box.Text.Trim();
+            if (text.Length == 0) return;
+            var nowStarred = !_modelCustomStars.Contains(text);
+            if (nowStarred) _modelCustomStars.Add(text); else _modelCustomStars.Remove(text);
+            starIcon.Data = App.CreateGeometry(nowStarred ? IconData.CardStar : IconData.StarOutline);
+            starIcon.Foreground = nowStarred ? App.GetBrush("AppPrimaryButtonBrush") : App.GetBrush("IconForegroundBrush");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(star, App.GetString(nowStarred ? "Menu_Unstar" : "Menu_Star"));
+        };
+
+        var copy = new Button
+        {
+            Width = 28,
+            Height = 28,
+            Style = (Style)Application.Current.Resources["NovaraFlatIconButtonStyle"],
+            VerticalAlignment = VerticalAlignment.Center,
+            IsTabStop = false,
+            Content = new Viewbox { Width = 12, Height = 12, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, Child = new PathIcon { Data = App.CreateGeometry(IconData.Copy), Foreground = App.GetBrush("IconForegroundBrush") } }
+        };
+        Grid.SetColumn(copy, 2);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(copy, App.GetString("Memo_ModelManage_Copy"));
+        copy.Click += (_, _) => CopyModelText(box.Text);
+
+        var delete = new Button
+        {
+            Width = 28,
+            Height = 28,
+            Style = (Style)Application.Current.Resources["NovaraFlatIconButtonStyle"],
+            VerticalAlignment = VerticalAlignment.Center,
+            IsTabStop = false,
+            Content = new Viewbox { Width = 12, Height = 12, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, Child = new PathIcon { Data = App.CreateGeometry(IconData.Delete), Foreground = App.GetBrush("IconForegroundBrush") } }
+        };
+        Grid.SetColumn(delete, 3);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(delete, App.GetString("Common_Button_Delete"));
+        delete.Click += (_, _) =>
+        {
+            ModelCustomRowsPanel.Children.Remove(row);
+            if (ModelCustomRowsPanel.Children.Count == 0) AddModelCustomRow("");
+            UpdateModelCustomSaveState();
+        };
+
+        row.Children.Add(star);
+        row.Children.Add(box);
+        row.Children.Add(copy);
+        row.Children.Add(delete);
+        ModelCustomRowsPanel.Children.Add(row);
+        UpdateModelCustomSaveState();
+        return box;
+    }
+
+
+
+
+    private void UpdateModelCustomSaveState()
+    {
+        var current = CollectModelCustomValues();
+        var baseline = _modelCustomValuesSnapshot ?? new List<string>();
+        bool valuesDirty = !current.SequenceEqual(baseline, StringComparer.Ordinal);
+        bool starsDirty = _modelCustomStarsSnapshot != null
+            && !_modelCustomStars.SetEquals(_modelCustomStarsSnapshot);
+        ModelCustomSaveButton.IsEnabled = valuesDirty || starsDirty;
+    }
+
+
+    private List<string> CollectModelCustomValues()
+    {
+        var values = new List<string>();
+        foreach (var row in ModelCustomRowsPanel.Children.OfType<Grid>())
+        {
+            var box = row.Children.OfType<TextBox>().FirstOrDefault();
+            var text = box?.Text.Trim() ?? "";
+            if (text.Length > 0 && !values.Contains(text, StringComparer.Ordinal)) values.Add(text);
+        }
+        return values;
+    }
+
+    private void ModelCustomAddButton_Click(object sender, RoutedEventArgs e)
+    {
+        var text = ModelCustomAddTextBox.Text.Trim();
+        ModelCustomAddTextBox.Text = "";
+        var box = AddModelCustomRow(text);
+        box.Focus(FocusState.Programmatic);
+    }
+
+    private void ModelCustomScrim_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, ModelCustomScrim)) CloseModelCustomDialog();
+    }
+
+    private void ModelCustomCloseButton_Click(object sender, RoutedEventArgs e) => CloseModelCustomDialog();
+
+    private void ModelCustomCancelButton_Click(object sender, RoutedEventArgs e) => CloseModelCustomDialog();
+
+    private void ModelCustomSaveButton_Click(object sender, RoutedEventArgs e)
+    {
+        var card = _modelManageCard;
+        if (card == null)
+        {
+            CloseModelCustomDialog();
+            return;
+        }
+
+        var values = CollectModelCustomValues();
+
+        var present = new HashSet<string>(values, StringComparer.Ordinal);
+        _modelCustomStars.RemoveWhere(id => !present.Contains(id));
+        UpdateEntryFields(card,
+            (ModelIdFieldLabel, string.Join(";", values)),
+            (ModelStarFieldLabel, FormatModelStars()));
+        ModelManageCustomText.Text = App.GetString("Memo_ModelManage_CustomButton");
+
+        CloseModelCustomDialog(commit: true);
+        App.ShowToast(App.GetString("Memo_ModelManage_Saved"));
+    }
+
+    private void CloseModelCustomDialog(bool commit = false)
+    {
+
+
+        if (!commit && _modelCustomStarsSnapshot != null)
+        {
+            _modelCustomStars.Clear();
+            foreach (var id in _modelCustomStarsSnapshot) _modelCustomStars.Add(id);
+        }
+        _modelCustomStarsSnapshot = null;
+        _modelCustomValuesSnapshot = null;
+        ModelCustomOverlay.Visibility = Visibility.Collapsed;
+        ModelCustomDialog.Opacity = 0;
+        ModelCustomScrim.Opacity = 0;
+        ModelCustomRowsPanel.Children.Clear();
+        DialogDepth.VeilHide();
+    }
+
+    private void ModelManageScrim_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, ModelManageScrim)) CloseModelManageDialog();
+    }
+
+    private void ModelManageCloseButton_Click(object sender, RoutedEventArgs e) => CloseModelManageDialog();
+
+    private void ModelManageCustomButton_Click(object sender, RoutedEventArgs e) => ShowModelCustomDialog();
+
+
+    private void UpdateEntryFields(Border card, params (string Label, string Value)[] updates)
+    {
+        if (!_entryData.TryGetValue(card, out var data)) return;
+
+        var updated = data.fields.ToList();
+        foreach (var (label, value) in updates)
+        {
+            var index = updated.FindIndex(f => f.Item1 == label);
+            if (index >= 0) updated.RemoveAt(index);
+            var insertAt = index < 0 ? updated.Count : System.Math.Min(index, updated.Count);
+            if (!string.IsNullOrEmpty(value)) updated.Insert(insertAt, (label, value, true));
+        }
+
+        _entryData[card] = (data.type, data.name, data.keyInfo, updated);
+        if (card.Tag is StackPanel panel && _maskedFieldTexts.TryGetValue(card, out var masked))
+            BuildEntryFieldRows(panel, updated, masked);
+
+        if (_entryIds.TryGetValue(card, out var entryId))
+        {
+            var entry = FindEntry(entryId);
+            if (entry != null)
+            {
+                entry.Fields = updated.Select(f => new EntryField { Label = f.Item1, Value = f.Item2, CanCopy = f.Item3 }).ToList();
+                _ = App.Store?.SaveAsync();
+            }
+        }
+    }
+
+    private List<string> GetCustomModels(Border card)
+        => ModelIdList.Parse(GetApiEntryFields(card).Model).Items
+            .Select(id => id.Trim())
+            .Where(id => id.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+    private (HashSet<string> Official, HashSet<string> Custom) ReadModelStars(Border card)
+    {
+        var official = new HashSet<string>(StringComparer.Ordinal);
+        var custom = new HashSet<string>(StringComparer.Ordinal);
+        if (!_entryData.TryGetValue(card, out var data)) return (official, custom);
+
+        var raw = data.fields.FirstOrDefault(f => f.Item1 == ModelStarFieldLabel).Item2 ?? "";
+        foreach (var token in raw.Split(new[] { ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var item = token.Trim();
+            if (item.StartsWith("official:", StringComparison.Ordinal))
+            {
+                var id = item[9..].Trim();
+                if (id.Length > 0) official.Add(id);
+            }
+            else if (item.StartsWith("custom:", StringComparison.Ordinal))
+            {
+                var id = item[7..].Trim();
+                if (id.Length > 0) custom.Add(id);
+            }
+        }
+        return (official, custom);
+    }
+
+    private string FormatModelStars()
+        => string.Join(";",
+            _modelManageOfficialStars.Select(id => "official:" + id)
+                .Concat(_modelCustomStars.Select(id => "custom:" + id)));
+
+    private void CopyModelText(string text) => CopyTextToClipboard(text);
+
+    private void CloseModelManageDialog()
+    {
+        ModelManageOverlay.Visibility = Visibility.Collapsed;
+        ModelManageDialog.Opacity = 0;
+        ModelManageScrim.Opacity = 0;
+        ModelManageStatusText.Visibility = Visibility.Collapsed;
+        ModelManageOfficialPanel.Children.Clear();
+        _modelManageCard = null;
+        _modelManageFetching = false;
+        _modelManageOfficialModels.Clear();
+        _modelManageOfficialStars.Clear();
+        _modelCustomStars.Clear();
+        DialogDepth.VeilHide();
+    }
 
 
 
@@ -3644,6 +4307,14 @@ private MenuFlyout BuildContextMenu()
     {
         detail = (detail ?? string.Empty).Replace('\n', ' ').Replace('\r', ' ');
         return detail.Length <= 120 ? detail : detail[..120];
+    }
+
+
+
+    private static string TruncateDetail(string? s)
+    {
+        s ??= "";
+        return s.Length <= 1024 ? s : s[..1024] + "…";
     }
 
     private bool _apiProbeHistoryHiding;
@@ -3740,7 +4411,10 @@ private MenuFlyout BuildContextMenu()
                 FontSize = 11,
                 Foreground = App.GetBrush("AppTextSecondaryBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
-                Text = ProbeHistoryStatusText(e.Kind, e.Status) + " · " + (e.LatencyMs < 0 ? "—" : e.LatencyMs + " ms") + " · " + e.Utc.ToLocalTime().ToString("MM-dd HH:mm"),
+
+
+                Text = ProbeHistoryStatusText(e.Kind, e.Status) + " · " + (e.LatencyMs < 0 ? "—" : e.LatencyMs + " ms") + " · " + e.Utc.ToLocalTime().ToString("MM-dd HH:mm")
+                       + (!string.IsNullOrEmpty(e.Detail) && e.Detail.Contains("incomplete", StringComparison.Ordinal) ? " · " + App.GetString("Memo_Api_History_Incomplete") : ""),
             };
             Grid.SetColumn(right, 2);
             grid.Children.Add(right);
@@ -3762,6 +4436,8 @@ private MenuFlyout BuildContextMenu()
                 "suspicious" => App.GetString("Memo_RelayProbe_Verdict_Suspicious"),
                 "high-risk" => App.GetString("Memo_RelayProbe_Verdict_HighRisk"),
                 "offline" => App.GetString("Memo_RelayProbe_Verdict_Offline"),
+                "unsupported" => App.GetString("Memo_RelayProbe_Verdict_Unsupported"),
+                "exception" => App.GetString("Memo_Api_ProbeFail_Title"),
                 _ => App.GetString("Memo_RelayProbe_Verdict_Unknown"),
             };
         }
@@ -3895,7 +4571,7 @@ private MenuFlyout BuildContextMenu()
 
 
         var detail = new System.Text.StringBuilder();
-        if (!string.IsNullOrEmpty(report.Detail)) detail.Append(report.Detail).Append('\n');
+        if (!string.IsNullOrEmpty(report.Detail)) detail.Append(TruncateDetail(report.Detail)).Append('\n');
 
         if (!string.IsNullOrEmpty(report.KeyHintVendor) &&
             !string.Equals(report.KeyHintVendor, report.Vendor, StringComparison.OrdinalIgnoreCase))
@@ -3962,9 +4638,16 @@ private MenuFlyout BuildContextMenu()
         return (url, key, model);
     }
 
-    private void ShowApiDiagConfirm(Border card)
+
+    private List<string> GetApiEntryModels(Border card)
     {
-        var (url, key, model) = GetApiEntryFields(card);
+        var (_, _, model) = GetApiEntryFields(card);
+        return ModelIdList.Distinct(ModelIdList.Parse(model).Items).ToList();
+    }
+
+    private async void ShowApiDiagConfirm(Border card)
+    {
+        var (url, key, _) = GetApiEntryFields(card);
         _apiDiagCard = card;
 
         ApiDiagReportRows.Children.Clear();
@@ -3982,13 +4665,7 @@ private MenuFlyout BuildContextMenu()
             SetApiDiagState("fail", App.GetString("Memo_Api_MissingKey_Title"), App.GetString("Memo_Api_MissingKey_Desc"), true);
             return;
         }
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            ShowApiDiagOverlay();
-            SetApiDiagState("fail", App.GetString("Memo_ApiDiag_MissingModel_Title"), App.GetString("Memo_ApiDiag_MissingModel_Desc"), true);
-            return;
-        }
-        ShowApiConfirmOverlay(() => StartApiDiag(url, key, model));
+        await ShowApiConfirmWithModelsAsync(card, model => StartApiDiag(url, key, model));
     }
 
     private void StartApiDiag(string url, string key, string model)
@@ -4094,6 +4771,10 @@ private MenuFlyout BuildContextMenu()
             ApiDiagReportRows.Children.Add(grid);
         }
 
+
+        if (!string.IsNullOrEmpty(report.Model))
+            AddRow(App.GetString("Memo_Api_DetailModels"), report.Model, "skip");
+
         string ItemLabel(string key) => key switch
         {
             "reachability" => App.GetString("Memo_ApiDiag_Item_Reachability"),
@@ -4115,16 +4796,19 @@ private MenuFlyout BuildContextMenu()
             {
                 "reachability" when item.Status == Novara.Services.ApiDiagItemStatus.Pass
                     => App.GetString("Memo_ApiDiag_Reachable") + "（" + report.Vendor + "，" + report.Protocol + "）",
-                "reachability" => App.GetString("Memo_ApiDiag_Unreachable") + (string.IsNullOrEmpty(item.Evidence) ? "" : "：" + item.Evidence),
+
+                "reachability" when item.Status == Novara.Services.ApiDiagItemStatus.Warn
+                    => App.GetString("Memo_ApiDiag_Reachable") + (string.IsNullOrEmpty(item.Evidence) ? "" : "：" + TruncateDetail(item.Evidence)),
+                "reachability" => App.GetString("Memo_ApiDiag_Unreachable") + (string.IsNullOrEmpty(item.Evidence) ? "" : "：" + TruncateDetail(item.Evidence)),
                 "balance" when item.Status == Novara.Services.ApiDiagItemStatus.Pass
                     => App.GetString("Memo_ApiDiag_BalanceOk"),
                 "balance" when item.Summary == "quota"
-                    => string.Format(App.GetString("Memo_ApiDiag_BalanceQuota"), report.BalanceError ?? ""),
+                    => string.Format(App.GetString("Memo_ApiDiag_BalanceQuota"), TruncateDetail(report.BalanceError)),
                 "balance" when item.Summary == "unknown"
-                    => string.Format(App.GetString("Memo_ApiDiag_BalanceUnknown"), report.BalanceError ?? ""),
+                    => string.Format(App.GetString("Memo_ApiDiag_BalanceUnknown"), TruncateDetail(report.BalanceError)),
                 "balance" => App.GetString("Memo_ApiDiag_Skipped"),
                 "metadata" when item.Status == Novara.Services.ApiDiagItemStatus.Pass
-                    => string.IsNullOrEmpty(report.ModelReturned) ? (report.MetadataHeaders.Count + " headers") : report.ModelReturned,
+                    => string.IsNullOrEmpty(report.ModelReturned) ? (report.MetadataHeaders.Count + " headers") : TruncateDetail(report.ModelReturned),
                 "metadata" => App.GetString("Memo_ApiDiag_MetadataMissing"),
                 "latency" when item.Status == Novara.Services.ApiDiagItemStatus.Pass
                     => report.LatencyMs + " ms" + (report.TtftMs.HasValue ? " / TTFT " + report.TtftMs + " ms" : "") + (report.TokensPerSecond.HasValue ? " / " + report.TokensPerSecond.Value.ToString("0.0") + " tok/s" : ""),
@@ -4134,10 +4818,15 @@ private MenuFlyout BuildContextMenu()
             };
             AddRow(ItemLabel(item.Key), value, StatusOf(item.Status));
         }
+
+        if (!string.IsNullOrEmpty(report.RawErrorBody))
+            AddRow("Raw", "Raw：" + TruncateDetail(report.RawErrorBody), "skip");
         ApiDiagReportPanel.Visibility = Visibility.Visible;
 
         if (report.Reachable) SetApiDiagState("success", App.GetString("Memo_ApiDiag_Reachable") + "｜" + report.TokensConsumed + " tokens", "");
-        else SetApiDiagState("fail", App.GetString("Memo_ApiDiag_Unreachable"), report.ReachabilityDetail, true);
+
+
+        else SetApiDiagState("fail", App.GetString("Memo_ApiDiag_Unreachable"), TruncateDetail(report.ReachabilityDetail), true);
     }
 
     private void SetApiDiagState(string kind, string title, string detail, bool warn = false)
@@ -4198,6 +4887,144 @@ private MenuFlyout BuildContextMenu()
 
 
 
+    private async Task ShowApiConfirmWithModelsAsync(Border card, System.Action<string> proceed, string? desc = null)
+    {
+        var gen = ++_apiConfirmModelGen;
+        _apiConfirmCard = card;
+        ResetApiConfirmModelSection();
+        ShowApiConfirmOverlay(() =>
+        {
+            var selected = GetSelectedApiConfirmModel();
+
+            proceed(selected);
+        }, desc);
+        await LoadApiConfirmModelsAsync(card, gen);
+    }
+
+    private void ResetApiConfirmModelSection()
+    {
+        _apiConfirmChips.Clear();
+        ApiConfirmModelChipsPanel.Children.Clear();
+        ApiConfirmModelTitle.Text = App.GetString("Memo_ApiConfirm_ModelTitle");
+        ApiConfirmModelStatus.Text = App.GetString("Memo_ApiConfirm_Fetching");
+        ApiConfirmModelStatus.Visibility = Visibility.Visible;
+        ApiConfirmModelScroll.Visibility = Visibility.Visible;
+        ApiConfirmModelEmptyText.Visibility = Visibility.Collapsed;
+        ApiConfirmProceedButton.IsEnabled = false;
+    }
+
+    private async Task LoadApiConfirmModelsAsync(Border card, int gen)
+    {
+        var stars = ReadModelStars(card);
+        var custom = GetCustomModels(card);
+        var official = new List<string>();
+        var (url, key, _) = GetApiEntryFields(card);
+
+        if (!string.IsNullOrWhiteSpace(url) && !string.IsNullOrWhiteSpace(key))
+        {
+            try
+            {
+                var report = await ApiProbeService.ProbeAsync(url, key, recordActivity: false);
+                if (gen != _apiConfirmModelGen || !ReferenceEquals(_apiConfirmCard, card) || ApiConfirmOverlay.Visibility != Visibility.Visible) return;
+                if (report.Status == ApiProbeStatus.Success && report.Models.Length > 0)
+                    official.AddRange(report.Models
+                        .Select(model => (model ?? "").Trim())
+                        .Where(model => model.Length > 0)
+                        .Distinct(StringComparer.Ordinal));
+            }
+            catch
+            {
+
+            }
+        }
+
+        if (gen != _apiConfirmModelGen || !ReferenceEquals(_apiConfirmCard, card) || ApiConfirmOverlay.Visibility != Visibility.Visible) return;
+
+        var sortedOfficial = official
+            .OrderByDescending(id => stars.Official.Contains(id))
+            .ThenBy(id => id, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+
+        foreach (var id in sortedOfficial.Take(200)) AddApiConfirmChip(id, custom: false);
+        foreach (var id in custom) AddApiConfirmChip(id, custom: true);
+
+        if (_apiConfirmChips.Count == 0)
+        {
+            ApiConfirmModelStatus.Visibility = Visibility.Collapsed;
+            ApiConfirmModelScroll.Visibility = Visibility.Collapsed;
+            ApiConfirmModelEmptyText.Text = App.GetString("Memo_ApiConfirm_NoModels");
+            ApiConfirmModelEmptyText.Visibility = Visibility.Visible;
+
+
+            ApiConfirmProceedButton.IsEnabled = true;
+            return;
+        }
+
+        if (official.Count == 0 && custom.Count > 0)
+        {
+            ApiConfirmModelStatus.Text = App.GetString("Memo_ApiConfirm_OfficialMissing");
+            ApiConfirmModelStatus.Visibility = Visibility.Visible;
+        }
+        else ApiConfirmModelStatus.Visibility = Visibility.Collapsed;
+
+        var defaultChip = _apiConfirmChips.FirstOrDefault(item => !item.Custom && stars.Official.Contains(item.Id));
+        if (defaultChip.Chip == null)
+            defaultChip = _apiConfirmChips.FirstOrDefault(item => item.Custom && stars.Custom.Contains(item.Id));
+        if (defaultChip.Chip == null)
+            defaultChip = _apiConfirmChips.FirstOrDefault(item => !item.Custom);
+        if (defaultChip.Chip == null) defaultChip = _apiConfirmChips[0];
+        SelectApiConfirmChip(defaultChip.Chip);
+        ApiConfirmProceedButton.IsEnabled = true;
+    }
+
+    private void AddApiConfirmChip(string id, bool custom)
+    {
+        var label = new TextBlock
+        {
+            Text = (custom ? App.GetString("Memo_ApiConfirm_CustomPrefix") : "") + id,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 300,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var chip = new ToggleButton
+        {
+            Style = (Style)Application.Current.Resources["NovaraChipToggleStyle"],
+            Content = label,
+            IsChecked = false,
+            Tag = id
+        };
+        ApplyApiConfirmChipVisual(chip);
+        chip.Click += (_, _) =>
+        {
+            if (chip.IsChecked != true) chip.IsChecked = true;
+            SelectApiConfirmChip(chip);
+        };
+        _apiConfirmChips.Add((id, chip, custom));
+        ApiConfirmModelChipsPanel.Children.Add(chip);
+    }
+
+    private void SelectApiConfirmChip(ToggleButton selected)
+    {
+        foreach (var item in _apiConfirmChips)
+        {
+            item.Chip.IsChecked = ReferenceEquals(item.Chip, selected);
+            ApplyApiConfirmChipVisual(item.Chip);
+        }
+    }
+
+    private static void ApplyApiConfirmChipVisual(ToggleButton chip)
+    {
+        var selected = chip.IsChecked == true;
+        chip.Background = selected ? App.GetBrush("AppOutlineHoverTintBrush") : null;
+        chip.BorderBrush = selected ? App.GetBrush("AppPrimaryButtonBrush") : null;
+        if (chip.Content is TextBlock label)
+            label.Foreground = selected ? App.GetBrush("AppPrimaryButtonBrush") : App.GetBrush("AppTextPrimaryBrush");
+    }
+
+    private string GetSelectedApiConfirmModel()
+        => _apiConfirmChips.FirstOrDefault(item => item.Chip.IsChecked == true).Id ?? "";
+
     private void ShowApiConfirmOverlay(System.Action onProceed, string? desc = null)
     {
         _apiConfirmProceed = onProceed;
@@ -4221,7 +5048,9 @@ private MenuFlyout BuildContextMenu()
 
         if (_apiConfirmHiding) return;
         _apiConfirmHiding = true;
+        _apiConfirmModelGen++;
         _apiConfirmProceed = null;
+        _apiConfirmCard = null;
         var sb = new Storyboard();
         var so = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(200) };
         Storyboard.SetTarget(so, ApiConfirmScrim); Storyboard.SetTargetProperty(so, "Opacity"); sb.Children.Add(so);
@@ -4251,12 +5080,12 @@ private MenuFlyout BuildContextMenu()
 
 
 
-    private void ShowRelayProbeConfirm(Border card)
+    private async void ShowRelayProbeConfirm(Border card)
     {
-        var (url, key, model) = GetApiEntryFields(card);
+        var (url, key, _) = GetApiEntryFields(card);
 
 
-        _relayProbeUrl = url; _relayProbeKey = key; _relayProbeModel = model;
+        _relayProbeUrl = url; _relayProbeKey = key; _relayProbeModel = "";
 
         RelayProbeReportRows.Children.Clear();
         if (string.IsNullOrWhiteSpace(url))
@@ -4271,14 +5100,8 @@ private MenuFlyout BuildContextMenu()
             ShowRelayProbeResult();
             return;
         }
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            SetRelayProbeResultState(App.GetString("Memo_ApiDiag_MissingModel_Title"), App.GetString("Memo_ApiDiag_MissingModel_Desc"), "fail", canRetest: false);
-            ShowRelayProbeResult();
-            return;
-        }
         bool local = url.Contains("localhost", StringComparison.OrdinalIgnoreCase) || url.Contains("127.0.0.1", StringComparison.OrdinalIgnoreCase);
-        ShowApiConfirmOverlay(() => StartRelayProbe(url, key, model), local ? App.GetString("Memo_RelayProbe_Localhost") : null);
+        await ShowApiConfirmWithModelsAsync(card, model => StartRelayProbe(url, key, model), local ? App.GetString("Memo_RelayProbe_Localhost") : null);
     }
 
     private void StartRelayProbe(string url, string key, string model)
@@ -4306,7 +5129,7 @@ private MenuFlyout BuildContextMenu()
             App.ShowToast(App.GetString("NetActivity_Active") + " " + Novara.Services.NetworkActivityService.ExtractHost(url));
             var report = await Novara.Services.RelayProbeService.ProbeAsync(url, key, model, ct);
             if (ct.IsCancellationRequested) return;
-            try { Novara.Services.ApiProbeHistoryLog.RecordRelay(Novara.Services.NetworkActivityService.ExtractHost(url), report.Verdict, "score=" + report.Score.ToString("0") + ";seed=" + report.Seed); } catch { }
+            try { Novara.Services.ApiProbeHistoryLog.RecordRelay(Novara.Services.NetworkActivityService.ExtractHost(url), report.Verdict, "score=" + report.Score.ToString("0") + ";seed=" + report.Seed + (report.Detail == "rate-limited" ? ";incomplete=rate-limited" : "")); } catch { }
             ApplyRelayProbeReport(report);
         }
         catch (System.OperationCanceledException) when (myCts?.IsCancellationRequested == true)
@@ -4392,7 +5215,9 @@ private MenuFlyout BuildContextMenu()
             RelayProbeReportRows.Children.Add(rowBorder);
         }
 
-        foreach (var p in report.Probes) AddProbe(p);
+
+        if (report.Verdict != "unsupported")
+            foreach (var p in report.Probes) AddProbe(p);
 
         if (RelayProbeReportRows.Children.Count > 0 && RelayProbeReportRows.Children[^1] is Border lastRow)
             lastRow.BorderThickness = new Thickness(0);
@@ -4404,6 +5229,7 @@ private MenuFlyout BuildContextMenu()
             "suspicious" => App.GetString("Memo_RelayProbe_Verdict_Suspicious"),
             "high-risk" => App.GetString("Memo_RelayProbe_Verdict_HighRisk"),
             "offline" => App.GetString("Memo_RelayProbe_Verdict_Offline"),
+            "unsupported" => App.GetString("Memo_RelayProbe_Verdict_Unsupported"),
             _ => App.GetString("Memo_RelayProbe_Verdict_Unknown"),
         };
         var verdictColor = report.Verdict switch
@@ -4416,16 +5242,24 @@ private MenuFlyout BuildContextMenu()
         };
         RelayProbeResultVerdictText.Text = verdictText;
         RelayProbeResultVerdictText.Foreground = new SolidColorBrush(verdictColor);
-        RelayProbeRetestButton.Visibility = Visibility.Visible;
+
+        RelayProbeRetestButton.Visibility = report.Verdict == "unsupported" ? Visibility.Collapsed : Visibility.Visible;
 
         var statusSb = new System.Text.StringBuilder();
-        if (report.Reachable)
+
+        if (report.Reachable && report.Verdict != "unsupported" && report.Detail != "rate-limited" && report.Verdict != "unknown")
             statusSb.Append(App.GetString("Memo_RelayProbe_Score")).Append("：").Append(report.Score.ToString("0"))
                     .Append("　").Append(App.GetString("Memo_RelayProbe_TokenConsumed")).Append("：").Append(report.TokensConsumed);
+        if (!string.IsNullOrEmpty(report.Model))
+            statusSb.Append('\n').Append(App.GetString("Memo_Api_DetailModels")).Append("：").Append(report.Model);
         if (!string.IsNullOrEmpty(report.SuspectModel))
-            statusSb.Append('\n').Append(string.Format(App.GetString("Memo_RelayProbe_Suspect"), report.SuspectModel));
-        if (!report.Reachable && !string.IsNullOrEmpty(report.Detail))
-            statusSb.Append('\n').Append(report.Detail);
+            statusSb.Append('\n').Append(string.Format(App.GetString("Memo_RelayProbe_Suspect"), TruncateDetail(report.SuspectModel)));
+        if (report.Detail == "unsupported-model")
+            statusSb.Append('\n').Append(App.GetString("Memo_RelayProbe_UnsupportedDetail"));
+        else if (report.Detail == "rate-limited")
+            statusSb.Append('\n').Append(App.GetString("Memo_RelayProbe_RateLimited"));
+        else if ((!report.Reachable || report.Verdict == "unknown") && !string.IsNullOrEmpty(report.Detail))
+            statusSb.Append('\n').Append(TruncateDetail(report.Detail));
         RelayProbeResultStatusText.Text = statusSb.ToString();
         RelayProbeReportHeader.Visibility = RelayProbeReportRows.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ShowRelayProbeResult();
@@ -4492,8 +5326,10 @@ private MenuFlyout BuildContextMenu()
     }
 
 
+
     private void ShowRelayProbeRunning()
     {
+        RefreshRelayProbeDatasetUi();
         _relayProbeRunningHideGen++;
         var continueChain = _relayProbeVeilHeld;
         RelayProbeRunningTransform.ScaleX = 0.94; RelayProbeRunningTransform.ScaleY = 0.94; RelayProbeRunningTransform.TranslateY = 24;
@@ -4643,14 +5479,7 @@ private MenuFlyout BuildContextMenu()
             }
 
 
-
-            if (parsed!.Version < Novara.Services.ProbeDataSetLoader.LoadFromFile().Version)
-            {
-                App.ShowToast(App.GetString("Memo_RelayProbe_LoadDataset") + "：" +
-                    string.Format(App.GetString("Memo_RelayProbe_VersionLower"), parsed.Version,
-                        Novara.Services.ProbeDataSetLoader.LoadFromFile().Version), ToastTone.Error);
-                return;
-            }
+            var officialVersion = Novara.Services.ProbeDataSetLoader.LoadWithInfo().OfficialVersion;
 
 
             var dest = Novara.Services.ProbeDataSetLoader.UserDataSetPath;
@@ -4682,15 +5511,10 @@ private MenuFlyout BuildContextMenu()
                 App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
                 return;
             }
-            App.ShowToast(App.GetString("Memo_RelayProbe_LoadedRestart"), ToastTone.Success);
-            await System.Threading.Tasks.Task.Delay(800);
-
-
-            var restartOutcome = MainWindow.RestartNow();
-            if (restartOutcome != MainWindow.RestartOutcome.Ok)
-                App.ShowToast(restartOutcome == MainWindow.RestartOutcome.EditorDirty
-                    ? App.GetString("Common_Restart_EditorDirty")
-                    : App.GetString("Common_Toast_Failed"), ToastTone.Error);
+            var message = parsed!.Version < officialVersion
+                ? string.Format(App.GetString("Memo_RelayProbe_ImportLower"), parsed.Version, officialVersion)
+                : App.GetString("Memo_RelayProbe_LoadedRestart");
+            await RestartForDatasetAsync(message);
         }
         catch (Exception ex)
         {
@@ -4699,6 +5523,96 @@ private MenuFlyout BuildContextMenu()
             try { App.ShowToast(App.GetString("Memo_RelayProbe_LoadDataset") + "：" + ex.Message, ToastTone.Error); }
             catch { }
         }
+    }
+
+
+
+    private async System.Threading.Tasks.Task RestartForDatasetAsync(string successMessage)
+    {
+        App.ShowToast(successMessage, ToastTone.Success);
+        await System.Threading.Tasks.Task.Delay(800);
+
+
+        var restartOutcome = MainWindow.RestartNow();
+        if (restartOutcome != MainWindow.RestartOutcome.Ok)
+            App.ShowToast(restartOutcome == MainWindow.RestartOutcome.EditorDirty
+                ? App.GetString("Common_Restart_EditorDirty")
+                : App.GetString("Common_Toast_Failed"), ToastTone.Error);
+    }
+
+
+
+
+    private async System.Threading.Tasks.Task<bool> TryPrepareDatasetRestartAsync()
+    {
+        if (await MainWindow.FlushPendingEditorForRestartAsync())
+        {
+            App.ShowToast(App.GetString("Common_Restart_EditorDirty"), ToastTone.Error);
+            return false;
+        }
+        if (App.Store is { } store && !store.SaveSync())
+        {
+            App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+            return false;
+        }
+        return true;
+    }
+
+
+
+    private async void RelayProbeSwitchOfficialButton_Click(object sender, RoutedEventArgs e)
+    {
+
+        if (!await TryPrepareDatasetRestartAsync()) return;
+        if (!Novara.Services.ProbeDataSetLoader.TrySwitchToOfficial(out var error))
+        {
+            App.ShowToast(string.Format(App.GetString("Memo_RelayProbe_DatasetSwitchFailed"), error), ToastTone.Error);
+            return;
+        }
+        await RestartForDatasetAsync(App.GetString("Memo_RelayProbe_SwitchedRestart"));
+    }
+
+    private async void RelayProbeSwitchBackButton_Click(object sender, RoutedEventArgs e)
+    {
+
+        if (!await TryPrepareDatasetRestartAsync()) return;
+        if (!Novara.Services.ProbeDataSetLoader.TrySwitchBackToCustom(out var error))
+        {
+            App.ShowToast(string.Format(App.GetString("Memo_RelayProbe_DatasetSwitchFailed"), error), ToastTone.Error);
+            return;
+        }
+        await RestartForDatasetAsync(App.GetString("Memo_RelayProbe_SwitchedRestart"));
+    }
+
+
+
+    private async void RefreshRelayProbeDatasetUi()
+    {
+
+
+        Novara.Services.ProbeDataSetLoadResult info;
+        try { info = await System.Threading.Tasks.Task.Run(() => Novara.Services.ProbeDataSetLoader.LoadWithInfo()); }
+        catch { return; }
+        var text = info.Source switch
+        {
+            "user" => string.Format(App.GetString("Memo_RelayProbe_DatasetCurrentUser"), info.DataSet.Version, info.OfficialVersion),
+            "shipped" => string.Format(App.GetString("Memo_RelayProbe_DatasetCurrentOfficial"), info.DataSet.Version),
+            _ => string.Format(App.GetString("Memo_RelayProbe_DatasetCurrentBuiltin"), info.DataSet.Version),
+        };
+        if (!string.IsNullOrEmpty(info.Error))
+        {
+
+
+            var reason = info.Error.Length <= 160 ? info.Error : info.Error[..160] + "…";
+            text += "\n" + string.Format(App.GetString("Memo_RelayProbe_DatasetInvalid"), info.DataSet.Version, reason);
+        }
+        RelayProbeDatasetStatusText.Text = text;
+        var canSwitchOfficial = info.Source == "user";
+        var canSwitchBack = info.Source != "user" && Novara.Services.ProbeDataSetLoader.HasUserBackup;
+        RelayProbeSwitchOfficialButton.Visibility = canSwitchOfficial ? Visibility.Visible : Visibility.Collapsed;
+        RelayProbeSwitchBackButton.Visibility = canSwitchBack ? Visibility.Visible : Visibility.Collapsed;
+
+        RelayProbeDatasetSwitchPanel.Visibility = canSwitchOfficial || canSwitchBack ? Visibility.Visible : Visibility.Collapsed;
     }
 
 
@@ -4851,7 +5765,8 @@ private MenuFlyout BuildContextMenu()
         {
             if (_dragging) return;
 
-            if (ReferenceEquals(card, _pinnedGroupCard) || _pinnedEntryCards.Contains(card)) return;
+
+
             if (App.IsDescendantOfButton(e.OriginalSource as Microsoft.UI.Xaml.DependencyObject)) return;
 
             if (IsGroupContainer(card) && IsPressOnChildEntry(e.OriginalSource as Microsoft.UI.Xaml.DependencyObject, card)) return;
@@ -4868,6 +5783,8 @@ private MenuFlyout BuildContextMenu()
                 timer.Stop(); timer = null;
                 if (!armed || moved || _dragging || !card.IsLoaded) { armed = false; return; }
                 armed = false;
+
+                if (ReferenceEquals(card, _pinnedGroupCard) || _pinnedEntryCards.Contains(card)) return;
                 _ = BeginDragAsync(card, grabOffset, pointer);
             };
             timer.Start();

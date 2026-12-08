@@ -85,6 +85,20 @@ public interface ISpaceStore
 
     void SaveVersions(string spaceId, IReadOnlyList<VersionRecord> versions, bool requireExisting = true);
 
+
+
+
+
+
+
+
+    void SaveVersionsAndUpdateSpace(string spaceId, IReadOnlyList<VersionRecord> versions,
+        Action<SpaceRecord> mutate, bool requireExisting = true)
+    {
+        SaveVersions(spaceId, versions, requireExisting);
+        UpdateSpace(spaceId, mutate);
+    }
+
     void WriteBlob(string spaceId, VersionRecord version, ReadOnlyMemory<byte> payload);
 
 

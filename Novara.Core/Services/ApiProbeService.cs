@@ -34,40 +34,6 @@ public sealed class ApiProbeReport
 
 public static class ApiProbeService
 {
-
-    private sealed record VendorTemplate(string Name, string AuthKind, string Endpoint, string SuccessField);
-
-    private static readonly (string[] HostKeys, VendorTemplate Template)[] VendorMatrix =
-    {
-        (new[] { "api.openai.com" },                          new("OpenAI",        "bearer",    "/v1/models", "data")),
-        (new[] { "openrouter.ai" },                           new("OpenRouter",    "bearer",    "/api/v1/models", "data")),
-        (new[] { "api.anthropic.com" },                       new("Anthropic",     "x-api-key", "/v1/models", "data")),
-        (new[] { "generativelanguage.googleapis.com" },       new("Google Gemini", "query",     "/v1beta/models", "models")),
-        (new[] { "openai.azure.com" },                        new("Azure OpenAI",  "api-key",   "/openai/deployments?api-version=2024-02-01", "data")),
-        (new[] { "api.groq.com" },                            new("Groq",          "bearer",    "/openai/v1/models", "data")),
-        (new[] { "api.together.xyz" },                        new("Together",      "bearer",    "/v1/models", "data")),
-        (new[] { "api.perplexity.ai" },                       new("Perplexity",    "bearer",    "/v1/models", "data")),
-        (new[] { "bigmodel.cn" },                             new("Zhipu",         "bearer",    "/api/paas/v4/models", "data")),
-        (new[] { "dashscope.aliyuncs.com" },                  new("Qwen",          "bearer",    "/compatible-mode/v1/models", "data")),
-        (new[] { "api.deepseek.com" },                        new("DeepSeek",      "bearer",    "/v1/models", "data")),
-        (new[] { "api.moonshot.cn" },                         new("Moonshot",      "bearer",    "/v1/models", "data")),
-        (new[] { "localhost", "127.0.0.1" },                  new("Ollama",        "none",      "/api/tags", "models")),
-
-        (new[] { "api.mistral.ai" },                          new("Mistral",       "bearer",    "/v1/models", "data")),
-        (new[] { "api.x.ai" },                                new("xAI Grok",      "bearer",    "/v1/models", "data")),
-        (new[] { "api.siliconflow.cn" },                      new("SiliconFlow",   "bearer",    "/v1/models", "data")),
-        (new[] { "api.stepfun.com" },                         new("StepFun",       "bearer",    "/v1/models", "data")),
-        (new[] { "api.lingyiwanwu.com" },                     new("Yi",            "bearer",    "/v1/models", "data")),
-        (new[] { "api.deepinfra.com" },                       new("DeepInfra",     "bearer",    "/v1/models", "data")),
-        (new[] { "api.fireworks.ai" },                        new("Fireworks",     "bearer",    "/v1/models", "data")),
-        (new[] { "integrate.api.nvidia.com" },                new("NVIDIA NIM",    "bearer",    "/v1/models", "data")),
-        (new[] { "api.cohere.com" },                          new("Cohere",        "bearer",    "/v1/models", "models")),
-        (new[] { "qianfan.baidubce.com" },                    new("Qianfan",       "bearer",    "/v2/models", "data")),
-
-        (new[] { "api.xiaomimimo.com" },                      new("Xiaomi MiMo",   "api-key",   "/v1/models", "data")),
-        (new[] { "token-plan-cn.xiaomimimo.com" },            new("Xiaomi MiMo",   "api-key",   "/v1/models", "data")),
-    };
-
     private static readonly string[] GenericEndpoints = { "/v1/models", "/models", "/api/v1/models" };
 
 
@@ -110,11 +76,11 @@ public static class ApiProbeService
 
         var host = ExtractHost(u);
         if (host != null)
-            foreach (var (hostKeys, tpl) in VendorMatrix)
-                foreach (var hk in hostKeys)
-                    if (host.Equals(hk, StringComparison.OrdinalIgnoreCase)
-                        || host.EndsWith("." + hk, StringComparison.OrdinalIgnoreCase))
-                        return (tpl.Name, tpl.AuthKind, NormalizeEndpoint(u, tpl.Endpoint), tpl.SuccessField);
+        {
+            var tpl = ApiVendors.Current.Resolve(host);
+            if (tpl != null)
+                return (tpl.Name, tpl.Auth, NormalizeEndpoint(u, tpl.Endpoint), tpl.SuccessField);
+        }
 
 
         return ("generic", "bearer", NormalizeEndpoint(u, "/v1/models"), "data");
@@ -192,12 +158,44 @@ public static class ApiProbeService
         try
         {
             using var doc = JsonDocument.Parse(body);
-            if (!doc.RootElement.TryGetProperty("error", out var err) || err.ValueKind != JsonValueKind.Object) return (ApiProbeStatus.Unknown, "");
+            var root = doc.RootElement;
+            string code = "";
+            string msg = "";
+            if (root.TryGetProperty("error", out var err))
+            {
+                if (err.ValueKind == JsonValueKind.Object)
+                {
 
-            var code = err.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() ?? ""
-                     : err.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? ""
-                     : "";
-            var msg = err.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() ?? "" : "";
+                    code = err.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() ?? ""
+                         : err.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? ""
+                         : "";
+                    msg = err.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() ?? "" : "";
+                }
+                else if (err.ValueKind == JsonValueKind.String)
+                {
+
+                    msg = err.GetString() ?? "";
+                }
+            }
+
+            if (string.IsNullOrEmpty(msg))
+            {
+                if (root.TryGetProperty("message", out var rm) && rm.ValueKind == JsonValueKind.String)
+                    msg = rm.GetString() ?? "";
+                else if (root.TryGetProperty("detail", out var rd))
+                {
+                    if (rd.ValueKind == JsonValueKind.String) msg = rd.GetString() ?? "";
+                    else if (rd.ValueKind == JsonValueKind.Array)
+                    {
+
+                        foreach (var item in rd.EnumerateArray())
+                            if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("msg", out var im) && im.ValueKind == JsonValueKind.String)
+                            { msg = im.GetString() ?? ""; break; }
+                    }
+                }
+            }
+
+            if (string.IsNullOrEmpty(code) && string.IsNullOrEmpty(msg)) return (ApiProbeStatus.Unknown, "");
             var status = code switch
             {
                 "invalid_api_key" or "authentication_error" => ApiProbeStatus.InvalidKey,
@@ -377,9 +375,39 @@ public static class ApiProbeService
 
 
 
+    public static string EnsureScheme(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return url ?? "";
+        var u = url.Trim();
+        if (u.Contains("://", StringComparison.Ordinal)) return u;
+        if (u.StartsWith("//", StringComparison.Ordinal)) return u;
+        var token = u;
+        var cut = token.IndexOfAny(new[] { '/', '?', '#' });
+        if (cut >= 0) token = token.Substring(0, cut);
+        return (IsLocalHostToken(token) ? "http://" : "https://") + u;
+    }
+
+    private static bool IsLocalHostToken(string token)
+    {
+        var t = token.Trim().ToLowerInvariant();
+        if (t.StartsWith('['))
+        {
+            var end = t.IndexOf(']');
+            if (end > 0) t = t.Substring(0, end + 1);
+        }
+        else
+        {
+            var colon = t.LastIndexOf(':');
+            if (colon > 0) t = t.Substring(0, colon);
+        }
+        return t is "localhost" or "127.0.0.1" or "[::1]";
+    }
+
+
+
     public static string NormalizeBaseUrl(string url)
     {
-        var u = url.Trim();
+        var u = EnsureScheme(url);
         foreach (var suffix in new[] { "/chat/completions", "/completions" })
         {
             if (u.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
@@ -491,12 +519,12 @@ public static class ApiProbeService
 
 
                     const int MaxRetryWaitMs = 2000;
+
+
+                    if (delay <= TimeSpan.Zero) delay = TimeSpan.FromMilliseconds(200);
                     if (delay.TotalMilliseconds > MaxRetryWaitMs) delay = TimeSpan.FromMilliseconds(MaxRetryWaitMs);
-                    if (delay.TotalMilliseconds > 0)
-                    {
-                        try { await System.Threading.Tasks.Task.Delay(delay, ct); } catch { }
-                        continue;
-                    }
+                    try { await System.Threading.Tasks.Task.Delay(delay, ct); } catch { }
+                    continue;
                 }
 
                 report.Status = MapStatus(resp.StatusCode);
@@ -529,11 +557,16 @@ public static class ApiProbeService
         if (authKind == "query")
             url = endpoint + (endpoint.Contains('?') ? '&' : '?') + "key=" + Uri.EscapeDataString(key);
 
+        if (authKind == "x-api-key")
+            url = endpoint + (endpoint.Contains('?') ? '&' : '?') + "limit=1000";
+
         var req = new HttpRequestMessage(HttpMethod.Get, url);
         switch (authKind)
         {
             case "x-api-key":
                 req.Headers.TryAddWithoutValidation("x-api-key", key);
+
+                req.Headers.TryAddWithoutValidation("anthropic-version", "2023-06-01");
                 break;
             case "api-key":
                 req.Headers.TryAddWithoutValidation("api-key", key);

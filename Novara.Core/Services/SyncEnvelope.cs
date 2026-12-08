@@ -31,6 +31,46 @@ public sealed class SyncEnvelope
 
 
     public string Payload { get; set; } = "";
+
+
+
+
+
+
+
+
+    public static bool IsPayloadWellFormed(SyncEnvelope? envelope, out string reason)
+    {
+        reason = "";
+        if (envelope is null) { reason = "envelope is null"; return false; }
+        if (!SyncEnvelopeCodec.TryParseStamp(envelope.Ts, out _)) { reason = "envelope ts is not a valid timestamp"; return false; }
+        if (!IsHex(envelope.PayloadSha256, 64)) { reason = "envelope payloadSha256 must be 64 hex characters"; return false; }
+
+        if (string.IsNullOrEmpty(envelope.Mac)) { reason = "envelope mac is missing"; return false; }
+        var macOk = IsHex(envelope.Mac, 64);
+        if (!macOk)
+        {
+            try { macOk = Convert.FromBase64String(envelope.Mac).Length == 32; }
+            catch (FormatException) { macOk = false; }
+        }
+        if (!macOk) { reason = "envelope mac is not a valid HMAC"; return false; }
+
+        try
+        {
+            if (SyncEnvelopeCodec.DecodePayload(envelope).Length == 0) { reason = "envelope payload is empty"; return false; }
+        }
+        catch (InvalidDataException) { reason = "envelope payload is not valid base64"; return false; }
+
+        return true;
+    }
+
+    private static bool IsHex(string? value, int length)
+    {
+        if (value is null || value.Length != length) return false;
+        foreach (var ch in value)
+            if (!Uri.IsHexDigit(ch)) return false;
+        return true;
+    }
 }
 
 
