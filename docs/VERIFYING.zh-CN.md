@@ -2,9 +2,9 @@
 
 <p align="center"><a href="VERIFYING.md">English</a> · <strong>简体中文</strong></p>
 
-> 另见：[构建溯源](PROVENANCE.zh-CN.md)——一个版本究竟是怎么被生产出来的，以及我们不声称什么。
+> 另见[构建溯源](PROVENANCE.zh-CN.md)（一个版本究竟是怎么被生产出来的，以及我们不声称什么）。
 
-本页的每一句话都不需要你「相信我们」——每个发布版本都附带让你自行核验的材料。
+本页的每一句话都不需要你「相信我们」：每个发布版本都附带让你自行核验的材料。
 
 ## Windows 安装包（Novara_Setup_x.y.z.exe）
 
@@ -72,7 +72,7 @@ jq -r '.packages[].name' novara-sync-14.1.0.spdx.json | sort -u
 
 ## OpenSSF Scorecard
 
-README 顶部的徽章链接到本仓库的 [OpenSSF Scorecard](https://scorecard.dev) 评分——这是一套对仓库工程实践（分支保护、依赖锁定等）的自动化安全审计，由 OpenSSF 的基础设施计算，与我们无关。
+README 顶部的徽章链接到本仓库的 [OpenSSF Scorecard](https://scorecard.dev) 评分，这是一套对仓库工程实践（分支保护、依赖锁定等）的自动化安全审计，由 OpenSSF 的基础设施计算，与我们无关。
 
 ## 私密空间容器格式
 

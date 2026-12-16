@@ -29,7 +29,7 @@ Ctrl+K 随处唤起全局搜索；设置页页脚显示当前版本。
 
 ## 5. 知道数据在哪
 
-一切都在 `%LocalAppData%\Novara`（`data.novadb` 与锁文件）。工具 → 数据备份 可导出加密的 `.novaenc` 备份——请留一份在机器之外。工具 → 安全快照 生成可分享的加密快照；同步（自部署）与 MCP Agent 接口是可选功能，见 [docs/MCP.zh-CN.md](MCP.zh-CN.md) 与 [docs/BUILD.zh-CN.md](BUILD.zh-CN.md)。
+一切都在 `%LocalAppData%\Novara`（`data.novadb` 与锁文件）。工具 → 数据备份 可导出加密的 `.novaenc` 备份，请留一份在机器之外。工具 → 安全快照 生成可分享的加密快照；同步（自部署）与 MCP Agent 接口是可选功能，见 [docs/MCP.zh-CN.md](MCP.zh-CN.md) 与 [docs/BUILD.zh-CN.md](BUILD.zh-CN.md)。
 
 **可选功能：Novara Space。** 从汉堡菜单进入并设置独立密码。封存的文件与文件夹、时间胶囊都存放在 `%LocalAppData%\Novara\seal\`，与主数据库分离：不进入搜索、不参与同步、不对 MCP 暴露、不进快照与回收站。需要带走时单独导出 `.novabundle`；忘记空间密码意味着封存内容无法找回。
 
