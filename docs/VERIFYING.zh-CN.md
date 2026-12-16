@@ -32,10 +32,10 @@ docker pull ghcr.io/novara-owner/novara-sync@sha256:<IMAGES.txt 中的 digest>
 校验已经拉到本地的镜像：
 
 ```bash
-docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/novara-owner/novara-sync:14.1.0
+docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/novara-owner/novara-sync:14.0.0
 ```
 
-digest 必须与 `IMAGES.txt` 一致。同一 digest 也会发布到 Docker Hub，两个来源解析到的是同一份字节。
+digest 必须与 `IMAGES.txt` 一致。同一 digest 也会发布到 Docker Hub，两个来源解析到的是同一份字节。novara14.R1 未改动服务端，其 `IMAGES.txt` 钉住的是与 novara14 相同的 14.0.0 镜像 digest。
 
 ## 签名（Sigstore）
 
@@ -67,7 +67,7 @@ cosign verify \
 发布附件中包含软件物料清单（SPDX JSON，用 Syft 生成），列出产品中的每一个组件。用任意 SPDX 查看器打开，或直接列出包名：
 
 ```bash
-jq -r '.packages[].name' novara-sync-14.1.0.spdx.json | sort -u
+jq -r '.packages[].name' novara-sync-14.0.0.spdx.json | sort -u
 ```
 
 ## OpenSSF Scorecard
