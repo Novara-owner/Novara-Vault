@@ -4,9 +4,9 @@ Thanks for taking the time to look. Novara is maintained by a single author, so 
 
 ## Before you start
 
-- **Security issues** — do not open a public issue. Follow [SECURITY.md](SECURITY.md) and report privately.
-- **Questions and bug reports** — open a GitHub issue. Include what you did, what happened, and what you expected.
-- **Code changes** — open an issue describing the problem first. A small, focused change is far easier to review and land than a broad rewrite.
+- **Security issues**: do not open a public issue. Follow [SECURITY.md](SECURITY.md) and report privately.
+- **Questions and bug reports**: open a GitHub issue. Include what you did, what happened, and what you expected.
+- **Code changes**: open an issue describing the problem first. A small, focused change is far easier to review and land than a broad rewrite.
 
 ## Reporting a bug
 

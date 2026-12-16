@@ -6,7 +6,7 @@ This page assembles the project's security case: what the software claims, again
 
 ## 1. System overview and security claims
 
-Novara is a local-first personal knowledge tool for Windows: memos, file-path bookmarks, plans and diary records in a single local file, with optional end-to-end encrypted sync to a server you host, a read-only web companion, a permission-gated agent (MCP) interface, and — since 13.0 — a separate password-protected sealed store (Novara Space) with time capsules. There is no account, no telemetry and no vendor-operated server that can read your data.
+Novara is a local-first personal knowledge tool for Windows: memos, file-path bookmarks, plans and diary records in a single local file, with optional end-to-end encrypted sync to a server you host, a read-only web companion, a permission-gated agent (MCP) interface, and a separate password-protected sealed store (Novara Space) with time capsules. There is no account, no telemetry and no vendor-operated server that can read your data.
 
 The case rests on these claims:
 
@@ -24,9 +24,9 @@ The case rests on these claims:
 
 The full model is [threat-model.md](threat-model.md). Its structure is the structure of this case:
 
-- **Assets** — the database, the lock password and derived key, MCP credentials, sync secrets, exported copies, local logs, and whatever credentials the user chooses to store.
-- **Adversaries** — seven classes, each with the boundary that must hold and the condition under which it fails: another person at the machine (A1), malware running as you (A2 — explicitly no boundary, by construction), an offline attacker holding a copy (A3), a network attacker on the sync path (A4), an approved AI client and its vendor (A5), an attacker on the distribution channel (A6), and physical or below-OS access (A7 — out of scope).
-- **Assumptions and non-goals** — a strong password, an uncompromised OS account, user-controlled deployment security, and explicit positions such as: no password recovery, no telemetry, no vendor cloud.
+- **Assets**: the database, the lock password and derived key, MCP credentials, sync secrets, exported copies, local logs, and whatever credentials the user chooses to store.
+- **Adversaries**: seven classes, each with the boundary that must hold and the condition under which it fails: another person at the machine (A1), malware running as you (A2 — explicitly no boundary, by construction), an offline attacker holding a copy (A3), a network attacker on the sync path (A4), an approved AI client and its vendor (A5), an attacker on the distribution channel (A6), and physical or below-OS access (A7 — out of scope).
+- **Assumptions and non-goals**: a strong password, an uncompromised OS account, user-controlled deployment security, and explicit positions such as: no password recovery, no telemetry, no vendor cloud.
 
 The threat model is maintained as part of the code base: "a threat model that contradicts the software is a defect."
 
@@ -34,11 +34,11 @@ The threat model is maintained as part of the code base: "a threat model that co
 
 [security-architecture.md](security-architecture.md) describes four chains, each with the boundary drawn where untrusted input is transformed into trusted state:
 
-1. **Data at rest** — the privacy-lock chain: password → versioned KDF → AES-256-GCM over a versioned header; the header is bound as associated data.
-2. **Agent access** — the MCP chain: unlock gate → per-client approval → permission matrix → field redaction → deletion master switch → audit log.
-3. **Snapshot export** — the connected chain: a mandatory export password, credentials stripped before sealing, a versioned container.
-4. **Cross-device sync** — the two-way chain: keywrap sealed per space, a versioned ciphertext envelope with a plaintext version stamp the server can route on, optimistic concurrency (If-Match), and a generation lock that protects legacy clients from a format they cannot read.
-5. **Novara Space** — the sealed-store chain: space password → Argon2id → wrapped space key → AES-256-GCM index and containers; an independent lockout, no path into search/sync/snapshots/MCP, and explicit `.novabundle` exports as the only exit.
+1. **Data at rest**: the privacy-lock chain: password → versioned KDF → AES-256-GCM over a versioned header; the header is bound as associated data.
+2. **Agent access**: the MCP chain: unlock gate → per-client approval → permission matrix → field redaction → deletion master switch → audit log.
+3. **Snapshot export**: the connected chain: a mandatory export password, credentials stripped before sealing, a versioned container.
+4. **Cross-device sync**: the two-way chain: keywrap sealed per space, a versioned ciphertext envelope with a plaintext version stamp the server can route on, optimistic concurrency (If-Match), and a generation lock that protects legacy clients from a format they cannot read.
+5. **Novara Space**: the sealed-store chain: space password → Argon2id → wrapped space key → AES-256-GCM index and containers; an independent lockout, no path into search/sync/snapshots/MCP, and explicit `.novabundle` exports as the only exit.
 
 Trust boundaries on the wire: the sync server validates every request against the space/device binding and never parses payload bodies; the web reader keeps decrypted data in memory only; the update channel verifies a signature over the manifest bytes before parsing.
 
@@ -61,7 +61,7 @@ Relevant entries from the CWE Top 25 and OWASP Top 10 for a desktop C# applicati
 | Weakness | Mitigation |
 |---|---|
 | Injection (CWE-78/79/89) | HTML sanitisation via a strict whitelist; no SQL (single-file JSON store); no shell-outs with user data; editor content rendered in a sandboxed viewer with a content security policy |
-| Cryptographic failures (CWE-327/321) | AES-256-GCM everywhere, PBKDF2-SHA256 at 3,000,000 iterations (Argon2id support in 11.0), per-user salts, no hardcoded keys — the space key is user-generated and never transmitted |
+| Cryptographic failures (CWE-327/321) | AES-256-GCM everywhere, PBKDF2-SHA256 at 3,000,000 iterations and Argon2id, per-user salts, no hardcoded keys — the space key is user-generated and never transmitted |
 | Insecure deserialisation (CWE-502) | Fail-closed envelope parsing (missing fields throw), bounded iteration windows on container headers, strict manifest-format checks, payload bodies never parsed server-side |
 | Broken authentication / session (CWE-287/384) | Hashed device tokens compared in constant time, rate-limited auth failures, a monotonic-clock lockout, single-instance and exclusive file locks |
 | Path traversal (CWE-22) | Server-side identifier validation (`IsSafeId`, 64-hex chunk ids), path construction from validated segments only |

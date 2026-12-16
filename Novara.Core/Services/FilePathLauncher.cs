@@ -24,6 +24,16 @@ public static class FilePathLauncher
     public const string AdminVerb = "runas";
 
 
+    public static string PowerShellExecutable
+        => Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+
+
+
+    public static bool IsPowerShellScript(string? path)
+        => (path ?? "").Trim().EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
+
+
+
 
 
 
@@ -38,8 +48,18 @@ public static class FilePathLauncher
             UseShellExecute = true,
         };
 
-        if (!string.IsNullOrEmpty(plan.Arguments))
+        var ps1Path = (entry.Path ?? "").Trim();
+        if (!plan.IsFolder && IsPowerShellScript(ps1Path))
+        {
+            startInfo.FileName = PowerShellExecutable;
+            startInfo.Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + ps1Path + "\"";
+            if (!string.IsNullOrEmpty(plan.Arguments))
+                startInfo.Arguments += " " + plan.Arguments;
+        }
+        else if (!string.IsNullOrEmpty(plan.Arguments))
+        {
             startInfo.Arguments = plan.Arguments;
+        }
 
         if (!IsShortcut(entry.Path) && !string.IsNullOrEmpty(plan.WorkingDirectory))
             startInfo.WorkingDirectory = plan.WorkingDirectory;
@@ -64,8 +84,9 @@ public static class FilePathLauncher
         if (!plan.CanLaunch)
             return new FilePathLaunchExecution(FilePathLaunchOutcome.NotLaunchable);
 
+        var path = (entry.Path ?? "").Trim();
         if (string.IsNullOrWhiteSpace(entry.Path) ||
-            (!File.Exists(entry.Path) && !Directory.Exists(entry.Path)))
+            (!File.Exists(path) && !Directory.Exists(path)))
         {
             return new FilePathLaunchExecution(FilePathLaunchOutcome.FileMissing);
         }
@@ -105,6 +126,6 @@ public static class FilePathLauncher
 
 
 
-    public static bool IsShortcut(string path)
-        => path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase);
+    public static bool IsShortcut(string? path)
+        => (path ?? "").Trim().EndsWith(".lnk", StringComparison.OrdinalIgnoreCase);
 }

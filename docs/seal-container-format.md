@@ -197,7 +197,7 @@ Clamping (a reader must check **before deriving**, so that it is never asked to 
 | parallelism | 1 | 1 | 1 |
 
 - Out of range means reject; no truncation is performed.
-- A cost below the default (old files or hand-made files) **is still allowed to open** — rejecting would lock users out of their own old files — but the caller should report "this file's protection strength is below the current default".
+- A cost below the default (old files or hand-made files) **is still allowed to open**: rejecting would lock users out of their own old files — but the caller should report "this file's protection strength is below the current default".
 
 ---
 
@@ -301,10 +301,10 @@ tail:  SHA-256(header ‖ body)
 
 ### 5.2 body
 
-1. **keywrap** — the very same 100-byte structure as §3, but with a different AAD: `wrap[0:40] ‖ kind(1) ‖ bundleId(16)` (57 bytes). Without this segment, the key wrap from one bundle could be moved onto another bundle and still open, and an import could therefore accept somebody else's index.
-2. **indexBlock** — `nonce(12) ‖ cipher ‖ tag`, length = `indexLength`. AAD (52 bytes) = `bundleId(16) ‖ SHA-256(keywrap 100 bytes)(32) ‖ u32le(itemCount)`. In other words, the index is bound to "this bundle, this key wrap, this item count"; change any one of them and it fails immediately. The plaintext is isomorphic to the JSON of §4.
+1. **keywrap**: the very same 100-byte structure as §3, but with a different AAD: `wrap[0:40] ‖ kind(1) ‖ bundleId(16)` (57 bytes). Without this segment, the key wrap from one bundle could be moved onto another bundle and still open, and an import could therefore accept somebody else's index.
+2. **indexBlock**: `nonce(12) ‖ cipher ‖ tag`, length = `indexLength`. AAD (52 bytes) = `bundleId(16) ‖ SHA-256(keywrap 100 bytes)(32) ‖ u32le(itemCount)`. In other words, the index is bound to "this bundle, this key wrap, this item count"; change any one of them and it fails immediately. The plaintext is isomorphic to the JSON of §4.
 3. **Optional backup block** (`kind = 2` only) — `u64le len ‖ bytes`.
-4. **Item containers** — one segment per item: `u64le len ‖ complete .novaseal bytes`, in the same order as the index items.
+4. **Item containers**: one segment per item: `u64le len ‖ complete .novaseal bytes`, in the same order as the index items.
 
 > Note the difference between the two index ciphertexts: the standalone `index.nseal` has AAD `version‖itemCount`; the indexBlock inside a bundle has AAD `bundleId‖sha256(keywrap)‖itemCount`. The same item table is not interchangeable between the two containers, and this is intentional.
 

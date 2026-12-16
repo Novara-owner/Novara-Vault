@@ -12,7 +12,7 @@ You never need to take our word for anything on this page — every release ship
 2. Compare the hash. In PowerShell:
 
    ```powershell
-   Get-FileHash .\Novara_Setup_novara13.exe -Algorithm SHA256
+   Get-FileHash .\Novara_Setup_novara14.R1.exe -Algorithm SHA256
    ```
 
    The value must match the line in `SHA256SUMS`. If you downloaded the installer through the in-app update check, it is the very same file the `SHA256SUMS` attachment describes. If you have `sha256sum` (Git Bash, Linux), place the installer next to `SHA256SUMS` and run:
@@ -21,7 +21,7 @@ You never need to take our word for anything on this page — every release ship
    sha256sum -c SHA256SUMS
    ```
 
-## Docker image (self-hosted server, 9.0+)
+## Docker image (self-hosted server)
 
 Every server release pins its image digests in an `IMAGES.txt` release attachment. Pulling **by digest** pins the exact bytes regardless of tags:
 
@@ -32,23 +32,23 @@ docker pull ghcr.io/novara-owner/novara-sync@sha256:<digest-from-IMAGES.txt>
 To check an image you already pulled:
 
 ```bash
-docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/novara-owner/novara-sync:13.0.0
+docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/novara-owner/novara-sync:14.1.0
 ```
 
 The digest must match `IMAGES.txt`. The same digest is published to Docker Hub, so either source resolves to the same bytes.
 
-## Signatures (Sigstore, 10.1+)
+## Signatures (Sigstore)
 
-Releases from 10.1 on are signed with [Sigstore](https://www.sigstore.dev/) in keyless mode by this repository's own release workflow. **10.0.0 shipped without a signature bundle** — the signing job failed on its first run on release day and has since been fixed in the build workflow; the first actually signed release is the next tag. There is no long-lived signing key to steal: each signature carries a short-lived certificate proving which workflow, in which repository, at which tag produced the bytes, and it is recorded in the public transparency log.
+Releases are signed with [Sigstore](https://www.sigstore.dev/) in keyless mode by this repository's own release workflow. There is no long-lived signing key to steal: each signature carries a short-lived certificate proving which workflow, in which repository, at which tag produced the bytes, and it is recorded in the public transparency log.
 
-From 10.1 on, the Windows installer ships a `signature.bundle` attachment. Download it alongside the installer, then:
+The Windows installer ships a `signature.bundle` attachment. Download it alongside the installer, then:
 
 ```bash
 cosign verify-blob \
   --bundle signature.bundle \
   --certificate-identity-regexp '^https://github\.com/Novara-owner/Novara-Vault/\.github/workflows/ci\.yml@refs/tags/(v|novara)' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  Novara_Setup_novara13.exe
+  Novara_Setup_novara14.R1.exe
 ```
 
 The container image is signed in the registry. Verify it by digest, with the same identity checks:
@@ -60,14 +60,14 @@ cosign verify \
   ghcr.io/novara-owner/novara-sync@sha256:<digest-from-IMAGES.txt>
 ```
 
-Both commands print the release tag the artifact was signed at. Get `cosign` from the [Sigstore releases](https://github.com/sigstore/cosign/releases). Releases up to and including 10.0.0 are not signed and were not signed retrospectively.
+Both commands print the release tag the artifact was signed at. Get `cosign` from the [Sigstore releases](https://github.com/sigstore/cosign/releases).
 
-## SBOM (9.0+)
+## SBOM
 
 Releases include a Software Bill of Materials (SPDX JSON, generated with Syft) listing every component in the product. Open it with any SPDX viewer, or list package names:
 
 ```bash
-jq -r '.packages[].name' novara-sync-13.0.0.spdx.json | sort -u
+jq -r '.packages[].name' novara-sync-14.1.0.spdx.json | sort -u
 ```
 
 ## OpenSSF Scorecard
@@ -86,4 +86,4 @@ python docs/seal_reference_reader.py --vector Novara.Tests/Fixtures/seal-contain
 
 ## Code signing
 
-The Windows installer is **not Authenticode-signed**: SmartScreen may show a warning on first run and Windows does not display a verified publisher. Novara does not provide Authenticode signing (see the [code signing policy](CODE_SIGNING_POLICY.md)). Use "More info → Run anyway" only after verifying the SHA-256 — and, for 10.1 and later, the Sigstore signature above.
+The Windows installer is **not Authenticode-signed**: SmartScreen may show a warning on first run and Windows does not display a verified publisher. Novara does not provide Authenticode signing (see the [code signing policy](CODE_SIGNING_POLICY.md)). Use "More info → Run anyway" only after verifying the SHA-256 and the Sigstore signature above.

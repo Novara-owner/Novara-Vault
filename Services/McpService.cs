@@ -21,6 +21,8 @@ public static class McpService
 
     private static readonly object _gate = new();
     private static bool _started;
+    private const int MaxConcurrentConnections = 32;
+    private static readonly SemaphoreSlim ConnectionSlots = new(MaxConcurrentConnections, MaxConcurrentConnections);
 
     public static void Start()
     {
@@ -40,10 +42,13 @@ public static class McpService
         while (!ct.IsCancellationRequested)
         {
             NamedPipeServerStream? pipe = null;
+            bool slotHeld = false;
             try
             {
+                ConnectionSlots.Wait(ct);
+                slotHeld = true;
                 pipe = new NamedPipeServerStream(PipeName, PipeDirection.InOut,
-                    NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                    MaxConcurrentConnections, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 try { pipe.WaitForConnectionAsync(ct).GetAwaiter().GetResult(); }
                 catch (OperationCanceledException) { break; }
 
@@ -53,17 +58,28 @@ public static class McpService
 
 
                 var conn = pipe;
-                pipe = null;
                 _ = System.Threading.Tasks.Task.Run(() =>
                 {
                     try { HandleConnection(conn, ct); }
                     catch { }
-                    finally { conn.Dispose(); }
+                    finally
+                    {
+                        try { conn.Dispose(); } catch { }
+                        ConnectionSlots.Release();
+                    }
                 }, CancellationToken.None);
+
+
+                pipe = null;
+                slotHeld = false;
             }
             catch (OperationCanceledException) { break; }
             catch { Thread.Sleep(500); }
-            finally { pipe?.Dispose(); }
+            finally
+            {
+                try { pipe?.Dispose(); }
+                finally { if (slotHeld) ConnectionSlots.Release(); }
+            }
         }
     }
 
@@ -584,7 +600,24 @@ public static class McpService
             gateType = GetStr(req.Params, "type");
         }
         var required = McpPermissions.RequiredFor(req.Method, gateType);
-        var granted = McpPermissions.GetFor(entryDb.AppSettings, clientPath);
+
+
+
+
+
+        McpPerm granted;
+        try
+        {
+            var g = McpPerm.None;
+            RunOnUiSync(() => { lock (WhitelistGate) g = McpPermissions.GetFor(entryDb.AppSettings, clientPath); });
+            granted = g;
+        }
+        catch (Exception ex)
+        {
+            var reason = ex is McpError ? ex.Message : "权限读取失败，请稍后重试";
+            Audit("call", clientPath, req.Method, ok: false, reason: reason);
+            return new RespMsg { Id = req.Id, Ok = false, Error = new RespError { Message = reason } };
+        }
         if (!McpPermissions.IsPermitted(granted, req.Method, gateType))
         {
 
@@ -605,6 +638,7 @@ public static class McpService
         var target = "-";
         var title = "";
         Action? postGate = null;
+        var rollbackHolder = new RollbackHolder();
 
 
         var grpRaw = GetStr(req.Params, "groupId");
@@ -614,11 +648,22 @@ public static class McpService
 
 
 
+        bool saveFailed = false;
+        bool abandoned = false;
         try
         {
-            object? result;
+            object? result = null;
             lock (ExecGate)
             {
+
+
+
+
+
+                RunOnUiSync(state =>
+                {
+                try
+                {
 
 
 
@@ -628,6 +673,10 @@ public static class McpService
 
                 if (!ReferenceEquals(App.Store, store) || !store.IsLoaded || store.Database == null)
                     throw new McpError("数据库已锁定，请先在 Novara 中解锁");
+
+
+                if (!ReferenceEquals(store.Database, entryDb))
+                    throw new McpError("数据库已切换，请稍后重试");
 
 
 
@@ -642,6 +691,10 @@ public static class McpService
                     throw new McpError("已恢复备份数据，请重启 Novara 后再操作");
                 var currentWs = App.CurrentWorkspaceId;
                 var db = store.Database;
+
+                if (state.Abandoned) { abandoned = true; return; }
+                if (isWrite)
+                    rollbackHolder.Value = McpWriteRollback.Capture(db, req.Method, gateType, GetStr(req.Params, "id"));
                 (target, title) = CaptureTarget(db, req);
                 result = req.Method switch
             {
@@ -674,21 +727,61 @@ public static class McpService
 
                 _ => throw new McpError($"未知工具: {req.Method}")
                 };
+
+
+                rollbackHolder.Value?.RecordCreatedResult(result);
+                rollbackHolder.Value?.CapturePostMutationState();
+
+                if (state.Abandoned)
+                {
+                    try { rollbackHolder.Value?.Rollback(); } catch { }
+                    rollbackHolder.Value = null;
+                    abandoned = true;
+                }
+                }
+                catch
+                {
+                    if (isWrite)
+                    {
+                        try { rollbackHolder.Value?.Rollback(); } catch { }
+                        rollbackHolder.Value = null;
+                    }
+                    throw;
+                }
+                });
+
+                if (isWrite && !abandoned)
+                {
+
+
+                    if (!ReferenceEquals(App.Store, store) || !store.IsLoaded || store.IsSaveSuppressed
+                        || !ReferenceEquals(store.Database, entryDb))
+                    {
+                        rollbackHolder.Value = null;
+                        saveFailed = true;
+                    }
+                    else
+                    {
+                        bool saved = false;
+                        try { saved = store.SaveSync(); } catch { }
+                        if (!saved)
+                        {
+
+
+                            RollbackOnUi(rollbackHolder.Value);
+                            rollbackHolder.Value = null;
+                            saveFailed = true;
+                        }
+                        else
+                        {
+                            rollbackHolder.Value = null;
+                        }
+                    }
+                }
             }
-
-
-
-
-
-            try { postGate?.Invoke(); }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"McpService postGate 失败（已忽略，主操作已成功）: {ex}"); }
             if (isWrite)
             {
-
-
-
-
-                if (!store.SaveSync())
+                if (saveFailed)
                 {
                     Audit("call", clientPath, req.Method, target, title, isWrite, false, App.GetString("Mcp_Audit_SaveFailed"));
                     return new RespMsg
@@ -700,16 +793,24 @@ public static class McpService
                 }
                 App.MainWindow?.NotifyExternalDbMutation();
             }
+
+
+
+
+            try { postGate?.Invoke(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"McpService postGate 失败（已忽略，主操作已成功）: {ex}"); }
             Audit("call", clientPath, req.Method, target, title, isWrite, true);
             return new RespMsg { Id = req.Id, Ok = true, Result = result };
         }
         catch (McpError ex)
         {
+            RollbackOnUi(rollbackHolder.Value);
             Audit("call", clientPath, req.Method, target, title, isWrite, false, ex.Message);
             return new RespMsg { Id = req.Id, Ok = false, Error = new RespError { Message = ex.Message } };
         }
         catch (Exception ex)
         {
+            RollbackOnUi(rollbackHolder.Value);
             System.Diagnostics.Debug.WriteLine($"McpService 执行失败: {ex}");
             Audit("call", clientPath, req.Method, target, title, isWrite, false, App.GetString("Mcp_Audit_InternalError"));
             return new RespMsg { Id = req.Id, Ok = false, Error = new RespError { Message = "内部错误" } };
@@ -761,16 +862,23 @@ public static class McpService
 
     private static string FindTitle(NovaraDatabase db, string type, string id)
     {
+
+
+        var hasGuid = Guid.TryParse(id, out var guid);
         return type switch
         {
-            "memo" => db.MemoEntries.FirstOrDefault(x => x.Id.ToString() == id)?.Name ?? "",
-            "path" => db.PathBackupItems.FirstOrDefault(x => x.Id.ToString() == id)?.Name ?? "",
-            "todo" => db.TodoCards.FirstOrDefault(x => x.Id.ToString() == id)?.Title ?? "",
-            "note" => db.NoteCards.FirstOrDefault(x => x.Id.ToString() == id)?.Title ?? "",
-            "diary" => db.DiaryItems.FirstOrDefault(x => x.Id.ToString() == id)?.Title ?? "",
+            "memo" => db.MemoEntries.FirstOrDefault(x => GuidMatches(x.Id, hasGuid, guid, id))?.Name ?? "",
+            "path" => db.PathBackupItems.FirstOrDefault(x => GuidMatches(x.Id, hasGuid, guid, id))?.Name ?? "",
+            "todo" => db.TodoCards.FirstOrDefault(x => GuidMatches(x.Id, hasGuid, guid, id))?.Title ?? "",
+            "note" => db.NoteCards.FirstOrDefault(x => GuidMatches(x.Id, hasGuid, guid, id))?.Title ?? "",
+            "diary" => db.DiaryItems.FirstOrDefault(x => x.Id == id)?.Title ?? "",
             _ => ""
         };
     }
+
+
+    private static bool GuidMatches(Guid actual, bool hasParsed, Guid parsed, string raw)
+        => hasParsed ? actual == parsed : string.Equals(actual.ToString(), raw, StringComparison.OrdinalIgnoreCase);
 
     private static string InferType(string method)
         => method.EndsWith("_memo", StringComparison.Ordinal) ? "memo"
@@ -926,15 +1034,65 @@ public static class McpService
     {
         var dq = App.MainWindow?.DispatcherQueue;
         if (dq is null) { action(); return; }
-        using var done = new System.Threading.ManualResetEventSlim(false);
-        if (dq.TryEnqueue(() => { try { action(); } finally { done.Set(); } }))
+
+        var done = new System.Threading.Tasks.TaskCompletionSource<bool>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        if (dq.TryEnqueue(() => { try { action(); } finally { done.TrySetResult(true); } }))
         {
-            if (!done.Wait(TimeSpan.FromSeconds(5)))
+            if (!done.Task.Wait(TimeSpan.FromSeconds(5)))
                 System.Diagnostics.Debug.WriteLine("便签同步投递 UI 线程 5s 未完成（放弃等待，写盘可能稍后仍会落地）");
         }
         else
         {
             System.Diagnostics.Debug.WriteLine("便签同步投递 UI 线程失败（DispatcherQueue 拒绝入队）");
+        }
+    }
+
+    private sealed class RollbackHolder
+    {
+        public volatile McpWriteRollback? Value;
+    }
+
+
+
+
+    private static void RunOnUiSync(Action action) => RunOnUiSync(_ => action());
+
+    private static void RunOnUiSync(Action<UiDispatchState> action)
+    {
+        var dq = App.MainWindow?.DispatcherQueue;
+        if (dq is null || dq.HasThreadAccess) { action(new UiDispatchState()); return; }
+        var done = new System.Threading.Tasks.TaskCompletionSource<bool>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        var state = new UiDispatchState();
+        Exception? error = null;
+        if (!dq.TryEnqueue(() =>
+        {
+            if (state.Abandoned) { done.TrySetResult(true); return; }
+            try { action(state); }
+            catch (Exception ex) { error = ex; }
+            finally { done.TrySetResult(true); }
+        }))
+            throw new McpError("Novara 界面线程不可用，请稍后重试");
+        if (!done.Task.Wait(TimeSpan.FromSeconds(30)))
+        {
+            state.Abandoned = true;
+            throw new McpError("Novara 界面线程繁忙，请稍后重试");
+        }
+        if (error != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+    }
+
+    private sealed class UiDispatchState
+    {
+        public volatile bool Abandoned;
+    }
+
+    private static void RollbackOnUi(McpWriteRollback? rollback)
+    {
+        if (rollback == null) return;
+        try { RunOnUiSync(rollback.Rollback); }
+        catch (Exception ex)
+        {
+
+            CrashLogger.LogNote("McpRollback", "rollback not applied: " + ex.Message);
         }
     }
 

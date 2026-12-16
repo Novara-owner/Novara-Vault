@@ -25,9 +25,9 @@ docker compose run --rm novara-sync space create --name 我的空间
 
 输出里会有 **space id** 与 **enrollment secret** —— 这两样**只显示这一次**，请当场存好（服务端只存哈希，找不回来）。
 
-> **为什么用 `run --rm` 而不是 `exec`**：这一步不需要服务端在跑，`run` 起一个一次性容器，挂的是同一个 `./data`，写完即退。凭据落在 `./data/novara-sync.db` 里，与服务端同源。
+> **为什么用 `run --rm` 而不是 `exec`**: 这一步不需要服务端在跑，`run` 起一个一次性容器，挂的是同一个 `./data`，写完即退。凭据落在 `./data/novara-sync.db` 里，与服务端同源。
 
-> **删除 / 轮换空间（`space delete` / `space rotate-secret`）建议先 `docker compose stop novara-sync`。** 删除与在跑服务端的在途写入之间存在竞态：默认 SQLite 后端已在写路径加了存在性栅栏（9.4 起，被删空间**不可能**被在途写复活），`NOVARA_SYNC_STORE=file` 的备选后端窗口更窄但依然存在。停服再删最稳，也顺手满足「删前备份」（§3）。
+> **删除 / 轮换空间（`space delete` / `space rotate-secret`）建议先 `docker compose stop novara-sync`。** 删除与在跑服务端的在途写入之间存在竞态：默认 SQLite 后端已在写路径加了存在性栅栏（被删空间**不可能**被在途写复活），`NOVARA_SYNC_STORE=file` 的备选后端窗口更窄但依然存在。停服再删最稳，也顺手满足「删前备份」（§3）。
 
 ### 第二步：起服务
 
@@ -52,7 +52,7 @@ docker compose ps            # 两个服务都应是 running，novara-sync 应�
 | enrollment secret | 第一步输出的那一串 |
 | **space key** | **留空** |
 
-**space key 留空是刻意的**：第一台设备自己生成它，**服务端全程看不到**。配对成功后到「设置 → 互联同步」里可以看到并另存空间密钥 —— 后续设备加入时需要它。
+**space key 留空是刻意的**: 第一台设备自己生成它，**服务端全程看不到**。配对成功后到「设置 → 互联同步」里可以看到并另存空间密钥 —— 后续设备加入时需要它。
 
 配对完成后，同一页面可以生成**只读访问链接**发给手机：`https://<你的域名>/web/#s=<spaceId>`。
 
@@ -122,9 +122,9 @@ docker compose pull
 docker compose up -d
 ```
 
-存储 schema 与容器格式是**向前演进**的：新增列由服务端**启动时自动补齐**（批 6 的 v5 分区容器即增加了 `containerGeneration` 与 `chunk_ids` 两列），旧数据不必手工迁移就能被新版读取。
+存储 schema 与容器格式是**向前演进**的：新增列由服务端**启动时自动补齐**（v5 分区容器即增加了 `containerGeneration` 与 `chunk_ids` 两列），旧数据不必手工迁移就能被新版读取。
 
-唯一不可逆的是**容器世代切换**：某个空间收到第一次 v5 推送后即固定为 v5 世代，此后不再接受 v4 整库推送，未自报 v5 能力的旧客户端会被服务端拒在 `upgrade_required`（数据不丢，但旧版客户端从此读不到这个空间——先确认所有设备都已升到新版）。**升级前先备份**（§3）。
+唯一不可逆的是**容器世代切换**: 某个空间收到第一次 v5 推送后即固定为 v5 世代，此后不再接受 v4 整库推送，未自报 v5 能力的旧客户端会被服务端拒在 `upgrade_required`（数据不丢，但旧版客户端从此读不到这个空间——先确认所有设备都已升到新版）。**升级前先备份**（§3）。
 
 ---
 

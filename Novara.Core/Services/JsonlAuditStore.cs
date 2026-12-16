@@ -59,7 +59,7 @@ internal sealed class JsonlAuditStore<T> where T : class
                 using (var fs = new FileStream(CurrentFile, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
                 {
                     fs.Write(line, 0, line.Length);
-                    fs.Flush();
+                    fs.Flush(true);
                 }
 
 

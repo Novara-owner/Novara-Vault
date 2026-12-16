@@ -48,8 +48,8 @@ Each benchmark entry looks like `{ "key": "unique id", "prompt": "question sent 
 - **Import**: open a probe result dialog and click **“Load external probe dataset”** at the bottom-left, then pick the JSON file. After validation it is written to `%LOCALAPPDATA%\Novara\ProbeDataSet.json` and the app restarts to apply it.
 - **Lower versions are allowed**: importing a dataset older than the shipped one shows a notice (“lower than official vX, but user priority applies”) and still takes effect after the restart.
 - The running probe dialog shows the active dataset, for example **“Current dataset: custom v2 (official v3)”**, **“official v3”**, or **“built-in v3”**, with two actions:
-  - **Use official probe dataset** — moves your file to `%LOCALAPPDATA%\Novara\ProbeDataSet.user-backup.json` and restarts.
-  - **Use custom probe dataset** — restores that backup and restarts (shown when a backup exists).
+  - **Use official probe dataset**: moves your file to `%LOCALAPPDATA%\Novara\ProbeDataSet.user-backup.json` and restarts.
+  - **Use custom probe dataset**: restores that backup and restarts (shown when a backup exists).
 - **Invalid user file**: the probe falls back to the shipped dataset and shows the reason in the running dialog. Import a corrected file to recover.
 - **Revert**: use **Use official probe dataset**; or delete `%LOCALAPPDATA%\Novara\ProbeDataSet.json` and restart. The backup remains until you switch again.
 - The **“How to build your own dataset?” link** in the result dialog opens this page in Chinese or English, following the interface language.

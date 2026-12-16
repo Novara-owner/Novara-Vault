@@ -2,7 +2,7 @@
 
 <p align="center"><strong>English</strong> · <a href="security-architecture.zh-CN.md">简体中文</a></p>
 
-Novara is a local-first personal data control layer — for you, and for your AI agents. Four independent trust chains protect it: your data at rest, your AI agent's access, your data wherever you take it (7.0), and your data moving between your own devices (8.0). This page gives a one-glance map of what protects what, and how to verify your download.
+Novara is a local-first personal data control layer — for you, and for your AI agents. Four independent trust chains protect it: your data at rest, your AI agent's access, your data wherever you take it, and your data moving between your own devices. This page gives a one-glance map of what protects what, and how to verify your download.
 
 ## 1. Data at rest — the privacy-lock chain
 
@@ -14,7 +14,7 @@ flowchart LR
     A --> D[("data.novadb")]
 ```
 
-- The password itself never touches disk. `security.dat` keeps only an independently salted, versioned hash (PBKDF2-SHA256 3,000,000 iterations since its v2) used for lock-screen verification — it is not the encryption key and cannot decrypt the database.
+- The password itself never touches disk. `security.dat` keeps only an independently salted, versioned hash (PBKDF2-SHA256 3,000,000 iterations) used for lock-screen verification — it is not the encryption key and cannot decrypt the database.
 - Databases in older formats migrate forward through one-time opt-in prompts: v1 (plaintext) → v2 (AES-CBC, 100,000 iterations) → v3 (AES-256-GCM, 3,000,000 iterations). Every migration keeps a backup-compatible path.
 - Windows Hello never stores or derives the master key. It only gates retrieval of your password from the OS credential vault; the chain above remains the single source of decryption. Failure or absence of Windows Hello always falls back to the password.
 
@@ -35,7 +35,7 @@ flowchart LR
 - Every allowed and denied call lands in a rolling audit log with the originating process name attached.
 - The MCP front-end (`NovaraMCP.exe`) is a stateless stdio-to-pipe forwarder: it holds no keys and no data.
 
-## 3. Snapshot export — the connected chain (7.0+)
+## 3. Snapshot export — the connected chain
 
 ```mermaid
 flowchart LR
@@ -50,7 +50,7 @@ flowchart LR
 - **Zero network by construction.** The viewer file performs no network requests — decryption runs locally in the browser via WebCrypto. The snapshot password is never stored and cannot be recovered; refresh the page and the plaintext is gone from memory.
 - **Read-only is the security boundary.** The viewer cannot edit, cannot upload, and cannot persist anything — including to your browser's storage.
 
-## 4. Cross-device sync — the two-way chain (8.0+)
+## 4. Cross-device sync — the two-way chain
 
 ```mermaid
 flowchart LR
@@ -67,7 +67,7 @@ flowchart LR
 - **Plaintext is memory-only on the web side.** The browser reader/editor keeps decrypted data in JS memory: nothing is persisted.
 - **Local audit.** Uploads, downloads, conflict detections and conflict resolutions are recorded locally, and the device center shows each paired device's trust state and last sync.
 
-## 5. Novara Space — the sealed store (13.0+)
+## 5. Novara Space — the sealed store
 
 ```mermaid
 flowchart LR
@@ -84,8 +84,8 @@ flowchart LR
 
 ## Trust boundaries
 
-- All user data lives in `%LocalAppData%\Novara` — no cloud, no telemetry, no accounts. The only network activity is user-triggered API connectivity checks (memos), MCP access on a local named pipe, and — if you switch it on — sync to the server you configured yourself (8.0+), plus the in-app update check against the release site (9.0+; manual by default, an optional automatic schedule since novara11). The exported Snapshot viewer file performs no network requests at all.
-- Plaintext `.novabak` exports carry integrity checksums (corruption detection, not tamper protection). `.novaenc` encrypted exports use AES-256-GCM with an independent password that is never stored and cannot be recovered — the same container protects Snapshot exports (7.0+).
+- All user data lives in `%LocalAppData%\Novara` — no cloud, no telemetry, no accounts. The only network activity is user-triggered API connectivity checks (memos), MCP access on a local named pipe, and — if you switch it on — sync to the server you configured yourself, plus the in-app update check against the release site (manual by default, with an optional automatic schedule). The exported Snapshot viewer file performs no network requests at all.
+- Plaintext `.novabak` exports carry integrity checksums (corruption detection, not tamper protection). `.novaenc` encrypted exports use AES-256-GCM with an independent password that is never stored and cannot be recovered — the same container protects Snapshot exports.
 - The desktop sticky-note host (`StickNoteHost.exe`) is a separate process and holds no decryption keys; it only renders what you explicitly send to the desktop.
 - **Novara Space** (`%LocalAppData%\Novara\seal`) is a separate encrypted store with its own password and lockout; it is outside search, sync, MCP, snapshots and the recycle bin. The only exit is a deliberate `.novabundle` export.
 - Known limits are documented honestly in [SECURITY.md](../SECURITY.md) — including that Windows Hello is a software gate, not a cryptographic binding.

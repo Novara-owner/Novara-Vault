@@ -3642,7 +3642,17 @@ public void BeginUpdateExit()
             WelcomeLogo.Opacity = 0;
 
 
-            _welcomeSaveTask = Task.Run(() => WelcomeExitCommit());
+
+
+
+            var welcomeCommit = WriteWelcomeExitFlag();
+            if (welcomeCommit is { } commit)
+                _welcomeSaveTask = Task.Run(() => PersistWelcomeExit(commit.Store, commit.Db));
+            else
+            {
+                CrashLogger.LogNote("Welcome", "exit flag not written - store unavailable");
+                _welcomeSaveTask = Task.FromResult(false);
+            }
 
 
             ShowMainContent(replayDeferred: false, landingContentOnly: true);
@@ -3849,16 +3859,28 @@ public void BeginUpdateExit()
 
 
 
-    private bool WelcomeExitCommit()
+
+
+    private static (NovaraStore Store, NovaraDatabase Db)? WriteWelcomeExitFlag()
+    {
+
+
+
+        var store = App.Store;
+        if (store is not { IsLoaded: true } || store.Database == null) return null;
+        var db = store.Database;
+        db.AppSettings.HasCompletedWelcome = true;
+        return (store, db);
+    }
+
+
+
+    private static bool PersistWelcomeExit(NovaraStore store, NovaraDatabase db)
     {
         try
         {
-
-
-
-            var store = App.Store;
-            if (store is not { IsLoaded: true }) return false;
-            store.Database.AppSettings.HasCompletedWelcome = true;
+            if (!ReferenceEquals(App.Store, store) || !store.IsLoaded || store.Database == null
+                || !ReferenceEquals(store.Database, db)) return false;
             if (store.SaveSync()) return true;
             CrashLogger.LogNote("Welcome", "exit commit was not persisted");
             return false;
@@ -3868,6 +3890,13 @@ public void BeginUpdateExit()
             CrashLogger.LogNote("Welcome", "exit commit failed: " + ex.Message);
             return false;
         }
+    }
+
+
+    private bool WelcomeExitCommit()
+    {
+        if (WriteWelcomeExitFlag() is not { } commit) return false;
+        return PersistWelcomeExit(commit.Store, commit.Db);
     }
 
     private void NavButton_Click(object sender, RoutedEventArgs e)

@@ -62,8 +62,11 @@ public class RegressionGuardsTests
         var src = Read("Pages", "DiaryEditorPage.xaml.cs");
         Assert.Contains(".resizable-image-outer{{pointer-events:none}}", src);
         Assert.Contains(".resizable-image-wrapper{{pointer-events:auto}}", src);
+        Assert.Contains(".remote-img-blocked{{pointer-events:auto;", src);
         Assert.Contains("function clearImageSelection()", src);
-        Assert.Contains("clearImageSelection();var n=", src);
+        Assert.Contains("clearImageSelection();_allowedRemoteData={{}};_remRx=null;decorateRemoteImages();notifyRemoteImgBlocked()", src);
+
+        Assert.Contains("function setMd(t,b){{_allowedRemoteData={{}};_remRx=null;_httpImgBlockedCount=-1;", src);
         Assert.Contains("case'insertImage':insertImage(m.base64,m.filename,m.mime,m.keepSelected);break;", src);
         Assert.Contains("if(!keepSelected)clearImageSelection()", src);
         Assert.Contains("keepSelected = i == images.Count - 1", src);

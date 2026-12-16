@@ -4,7 +4,7 @@
 
 > See also: [Verifying your download](VERIFYING.md) — the commands that check a release against this page. · [Threat Model](threat-model.md) — assets, adversaries, assumptions and non-goals. · [SECURITY.md](../SECURITY.md)
 
-**Last updated:** 2026-10-08 · **Applies to:** Novara 10.0 and later, where marked
+**Last updated:** 2026-12-16 · **Applies to:** current Novara releases
 
 ## What this page is
 
@@ -12,7 +12,7 @@ This is the single source for **how a Novara release is produced**: what the pip
 
 ## The pipeline
 
-Releases are produced by the CI workflow in this repository ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) on a version tag — **the Windows installer included, since 10.0**. Up to and including 9.4.0 the installer was packaged on the release machine from the same sources (see below).
+Releases are produced by the CI workflow in this repository ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) on a version tag, including the Windows installer.
 
 | Stage | What it does | Can it block the release? |
 |---|---|---|
@@ -21,9 +21,9 @@ Releases are produced by the CI workflow in this repository ([`.github/workflows
 | Desktop build | Builds the WinUI desktop application | Yes |
 | Release artifacts | Publishes the self-contained sync-server binary | Yes |
 | Package installer | Triggered manually; builds the Windows installer and compares two publishes byte for byte | Yes |
-| Sign release artifacts | **10.1+** signs the container image and the installer with Sigstore (not Authenticode; see below) | Yes |
+| Sign release artifacts | Signs the container image and the installer with Sigstore (not Authenticode; see below) | Yes |
 
-**Since 10.0 the Windows installer is built by the CI workflow from the tagged source** and attached to the release page; the Sigstore signature is produced by the same pipeline from 10.1 on, not by hand (10.0.0 shipped without a signature bundle). Up to and including 9.4.0 the installer was packaged on the release machine from the same sources. The installer is not Authenticode-signed — see the [code signing policy](CODE_SIGNING_POLICY.md).
+**The Windows installer is built by the CI workflow from the tagged source** and attached to the release page; the Sigstore signature is produced by the same pipeline, not by hand. The installer is not Authenticode-signed — see the [code signing policy](CODE_SIGNING_POLICY.md).
 
 ## What every release ships
 
@@ -33,14 +33,14 @@ Releases are produced by the CI workflow in this repository ([`.github/workflows
 | `SHA256SUMS` | The SHA-256 of the installer |
 | `IMAGES.txt` | The exact container image digests — the same digest on GHCR and Docker Hub |
 | `novara-sync-x.y.z.spdx.json` | A Software Bill of Materials (SPDX, generated with Syft) |
-| `signature.bundle` | **10.1+** the Sigstore signature bundle for the installer |
+| `signature.bundle` | The Sigstore signature bundle for the installer |
 
-## How the build is pinned (10.0 and later)
+## How the build is pinned
 
 - **SDK version** is pinned exactly in `global.json` with roll-forward disabled, so the compiler and the SDK-provided build tools cannot drift silently.
 - **Dependencies** are pinned by committed NuGet lock files and CI restores in **locked mode**: if the resolved graph does not match the lock files, the restore fails instead of quietly resolving something else.
 - **Source paths** are mapped to a neutral root in release builds, so published binaries do not carry the build machine's directory layout.
-- **Release artifacts are reproducible at Level 1** — same frozen commit, same environment, byte-identical output. The release procedure requires building twice and comparing every file, and compiling the installer twice and comparing hashes, before anything is published.
+- **Release artifacts are reproducible at Level 1**: same frozen commit, same environment, byte-identical output. The release procedure requires building twice and comparing every file, and compiling the installer twice and comparing hashes, before anything is published.
 
 ## What we do NOT claim
 
@@ -52,9 +52,9 @@ We would rather state the limits than let you assume more than we can show.
 - **The shipped binaries contain debug information.** We ship `.pdb` files next to the executable so that a crash report from your machine can name the exact source line. Release builds map source paths to a neutral root, but the debug metadata still records the build's own file layout.
 - **No independent audit.** The OpenSSF Scorecard is automated, and our threat model is our own. Neither is a third-party security audit.
 
-## Signing (10.1 and later)
+## Signing
 
-From 10.1 on, container images and installers are signed with [Sigstore](https://www.sigstore.dev/) in **keyless** mode, by the same workflow that produces the release; 10.0.0 shipped without a signature bundle (the signing job's failed first run has been fixed; see [VERIFYING.md](VERIFYING.md)). This is **not Authenticode**: it proves which workflow, repository and tag produced the bytes, but Windows still has no verified publisher for the installer. There is no long-lived signing key to steal: each signature carries a short-lived certificate that pins the repository, the workflow file and the tag, and it is recorded in the public transparency log. The verification commands are in [VERIFYING.md](VERIFYING.md).
+Container images and installers are signed with [Sigstore](https://www.sigstore.dev/) in **keyless** mode, by the same workflow that produces the release. This is **not Authenticode**: it proves which workflow, repository and tag produced the bytes, but Windows still has no verified publisher for the installer. There is no long-lived signing key to steal: each signature carries a short-lived certificate that pins the repository, the workflow file and the tag, and it is recorded in the public transparency log. The verification commands are in [VERIFYING.md](VERIFYING.md).
 
 ### Signed version tags
 

@@ -6,25 +6,38 @@ All notable changes to Novara are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [novara14.R1] - 2026-12-16
+
+A stability and privacy update.
+
+### Fixed
+
+- **Memo editing**: entries whose editor builds dynamic controls (custom entries, TOTP, custom info fields) could fail with "Operation failed" when the edit dialog opened; the dialog now opens before layout and backfill, dynamic controls retry cleanly, and a failure leaves no half-filled form.
+- **MCP write consistency**: a failed save now rolls back the in-memory change; writes, saves, permission reads and pulled-diary HTML sanitization run in one data-thread domain; non-canonical GUID formats roll back correctly and keep their audit titles.
+- **MCP hardening**: the named pipe is restricted to the current user, concurrent connections have a fixed ceiling, audit appends are flushed to disk, and derived-key caches no longer keep plaintext passwords as keys.
+- **Remote diary images**: external images are blocked by default; clicking loads them through an image-only downloader that blocks loopback and private addresses, checks every redirect hop, enforces a size limit and a 20-second budget, and displays large images in chunks.
+- **File launcher**: `.ps1` entries start through PowerShell with saved arguments, working directory and administrator option.
+- **Welcome guide and contact**: the privacy-lock page now explains what the lock protects and what it does not (desktop sticky notes stay outside encryption); the contact email is `aura@novara.xin`.
+
 ## [novara13] - 2026-11-20
 
 A release themed "Give what matters to time": **Novara Space**, a separate password-protected place where files and folders can be sealed away, and **time capsules** that open only at a chosen future moment. Around it: a welcome page that shatters into nearly a hundred thousand real-colour grains, an eight-page first-run guide, two new MCP tools, calmer empty states, and a reliability pass across backups, sync, the space and the web reader.
 
 ### Added
 
-- **Novara Space** — a separate, independently password-protected store opened from the hamburger menu, with its own five-attempt lockout and an optional direct entry from the lock screen when the privacy lock is on. Sealing moves the original out of its location (never through the recycle bin), stores it as an encrypted container that cannot be previewed or edited, and taking it back writes, verifies the whole file, then removes the sealed copy; name conflicts never overwrite. Items can be exported to a standalone `.novabundle` protected by the space password and imported on another machine. Space content stays out of search, sync, MCP, snapshots and the recycle bin, and survives library reset and corruption rebuild.
-- **Time capsules** — seal something until a future moment from one minute to forty years (presets or a custom value and unit). Capsules show “locked” or “expired”, expired ones rise to the top, and expiry is evaluated on entry rather than by background polling; clock rollbacks are detected.
-- **Sand-shatter welcome exit** — tapping the welcome page shatters the brand mark into 100,072 real-colour grains that fall away and reveal the app underneath; the first tap no longer waits on a cold frame.
-- **Eight-page first-run guide** — the guide now covers Novara Space alongside the four main tabs and teaches what each page actually does; skipping goes to the last page instead of leaving the guide.
-- **Two MCP tools** — `restore_item` brings a soft-deleted item back from the recycle bin, and `get_auth_status` lets an agent check its permissions without trial and error.
+- **Novara Space**: a separate, independently password-protected store opened from the hamburger menu, with its own five-attempt lockout and an optional direct entry from the lock screen when the privacy lock is on. Sealing moves the original out of its location (never through the recycle bin), stores it as an encrypted container that cannot be previewed or edited, and taking it back writes, verifies the whole file, then removes the sealed copy; name conflicts never overwrite. Items can be exported to a standalone `.novabundle` protected by the space password and imported on another machine. Space content stays out of search, sync, MCP, snapshots and the recycle bin, and survives library reset and corruption rebuild.
+- **Time capsules**: seal something until a future moment from one minute to forty years (presets or a custom value and unit). Capsules show “locked” or “expired”, expired ones rise to the top, and expiry is evaluated on entry rather than by background polling; clock rollbacks are detected.
+- **Sand-shatter welcome exit**: tapping the welcome page shatters the brand mark into 100,072 real-colour grains that fall away and reveal the app underneath; the first tap no longer waits on a cold frame.
+- **Eight-page first-run guide**: the guide now covers Novara Space alongside the four main tabs and teaches what each page actually does; skipping goes to the last page instead of leaving the guide.
+- **Two MCP tools**: `restore_item` brings a soft-deleted item back from the recycle bin, and `get_auth_status` lets an agent check its permissions without trial and error.
 
 ### Changed
 
-- **One empty-state language** — all six lists share a quiet icon, a main line and a short second line, with no decorative animation.
-- **Honest permission errors** — a refusal names the missing permission and what the client already has.
-- **Setup guidance** — the MCP guide says to restart the client and open a new conversation before checking tools, and no longer invites pasting a key-bearing configuration into a chat.
-- **Quieter interactions** — the search index is built off the UI thread; a path filter no longer leaves cards grey; the plan-page drop indicator no longer points at the last drag's slot; multiple pinned entries in one memo group are normalised; the ungrouped memo card joins the first entrance pass instead of arriving a beat late.
-- **Reliability** — snapshots refuse to run while an unfinished restore journal is pending and quarantine an unreadable one instead of blocking automatic backups forever; a re-published key wrap heals the session immediately; the 32 MiB chunk ceiling is enforced on both ends; changing the password no longer blocks the UI thread; the web viewer scopes body ids and removes SVG/MathML blocks as a whole; restart is honest about unsaved editor changes and a successful restore is no longer rolled back for an unrelated refusal.
+- **One empty-state language**: all six lists share a quiet icon, a main line and a short second line, with no decorative animation.
+- **Honest permission errors**: a refusal names the missing permission and what the client already has.
+- **Setup guidance**: the MCP guide says to restart the client and open a new conversation before checking tools, and no longer invites pasting a key-bearing configuration into a chat.
+- **Quieter interactions**: the search index is built off the UI thread; a path filter no longer leaves cards grey; the plan-page drop indicator no longer points at the last drag's slot; multiple pinned entries in one memo group are normalised; the ungrouped memo card joins the first entrance pass instead of arriving a beat late.
+- **Reliability**: snapshots refuse to run while an unfinished restore journal is pending and quarantine an unreadable one instead of blocking automatic backups forever; a re-published key wrap heals the session immediately; the 32 MiB chunk ceiling is enforced on both ends; changing the password no longer blocks the UI thread; the web viewer scopes body ids and removes SVG/MathML blocks as a whole; restart is honest about unsaved editor changes and a successful restore is no longer rolled back for an unrelated refusal.
 
 ## [novara12] - 2026-10-28
 
@@ -32,18 +45,18 @@ An interaction release, themed "mind and hand in concert": novara11 made every e
 
 ### Added
 
-- **Card folding (memo & plan pages)** — group cards and the ungrouped card collapse into a compact capsule with an item count and a folding arrow; plan notes preview five lines and todos their first two sub-items. Click a title to fold or expand, and picking a card up folds it for a clear view of the list while releasing restores it. Starting a drag now takes a deliberate 750 ms press-and-hold — much longer than before, on purpose, so that title clicks and drags never collide.
-- **Display modes with follow memory** — a new display setting, shared by the memo and plan pages, offers auto-collapse, always expanded, or follow memory. In follow memory every manual fold and expand is kept across restarts and travels the encrypted sync to your other devices as optional data; older clients ignore it and keep working. Cards you never touched stay collapsed. The new default is auto-collapse — choose "Always expanded" to keep the previous look.
-- **Path page file & folder properties** — each registered path shows size and file/folder counts live as they are counted, with a breathing hint while scanning; a stall watchdog keeps large folders counting instead of freezing, and up to three paths scan at once. Hovering shows exact bytes, created/modified times and read-only/hidden flags. A third button opens the file with its default app, and rescans can repeat every 15/30 minutes, 1 h or 3 h — or be turned off.
-- **Detect button on API entries** — quick, normal and deep checks move from the context menu onto the card itself; detection history rides the same menu.
-- **Setup guide in the MCP dialog** — the MCP configuration dialog now carries a setup-guide button that opens the site's MCP tutorial in your interface language; the dialog hands out a key and a JSON snippet, and now says where they go.
-- **Open a site in one click** — website entries open from a button on the card header, even while the card is folded; the duplicate context-menu item is gone.
-- **Todo progress at a glance** — every todo card shows "n todos · m done" beside its title, the main item counting as one; when everything is checked, the completion badge appears and the text simplifies.
+- **Card folding (memo & plan pages)**: group cards and the ungrouped card collapse into a compact capsule with an item count and a folding arrow; plan notes preview five lines and todos their first two sub-items. Click a title to fold or expand, and picking a card up folds it for a clear view of the list while releasing restores it. Starting a drag now takes a deliberate 750 ms press-and-hold — much longer than before, on purpose, so that title clicks and drags never collide.
+- **Display modes with follow memory**: a new display setting, shared by the memo and plan pages, offers auto-collapse, always expanded, or follow memory. In follow memory every manual fold and expand is kept across restarts and travels the encrypted sync to your other devices as optional data; older clients ignore it and keep working. Cards you never touched stay collapsed. The new default is auto-collapse — choose "Always expanded" to keep the previous look.
+- **Path page file & folder properties**: each registered path shows size and file/folder counts live as they are counted, with a breathing hint while scanning; a stall watchdog keeps large folders counting instead of freezing, and up to three paths scan at once. Hovering shows exact bytes, created/modified times and read-only/hidden flags. A third button opens the file with its default app, and rescans can repeat every 15/30 minutes, 1 h or 3 h — or be turned off.
+- **Detect button on API entries**: quick, normal and deep checks move from the context menu onto the card itself; detection history rides the same menu.
+- **Setup guide in the MCP dialog**: the MCP configuration dialog now carries a setup-guide button that opens the site's MCP tutorial in your interface language; the dialog hands out a key and a JSON snippet, and now says where they go.
+- **Open a site in one click**: website entries open from a button on the card header, even while the card is folded; the duplicate context-menu item is gone.
+- **Todo progress at a glance**: every todo card shows "n todos · m done" beside its title, the main item counting as one; when everything is checked, the completion badge appears and the text simplifies.
 
 ### Changed
 
-- **Motion and interaction** — buttons keep their hover look while pressed (no more flash-and-replay); danger buttons gained press scaling, outline buttons wake with a brand-blue border, search-jump highlighting is keyframed and softer, the navigation bar is redrawn with mechanism-level fixes and a settle-glow finish, and Enter in the todo dialog walks to the next sub-item.
-- **Performance** — plan-page drag computes drop targets from a layout cache with a zero-op indicator instead of re-laying out the whole list on every mouse move.
+- **Motion and interaction**: buttons keep their hover look while pressed (no more flash-and-replay); danger buttons gained press scaling, outline buttons wake with a brand-blue border, search-jump highlighting is keyframed and softer, the navigation bar is redrawn with mechanism-level fixes and a settle-glow finish, and Enter in the todo dialog walks to the next sub-item.
+- **Performance**: plan-page drag computes drop targets from a layout cache with a zero-op indicator instead of re-laying out the whole list on every mouse move.
 - Interaction regressions caught by the cycle's own review passes were fixed before release: a card no longer expands on its own when a new entry is placed into a group, the first expand after a silent rebuild animates instead of snapping open, fold previews fade the whole row (checkbox included), and sticky-note editing no longer pollutes fold memory recorded under another display mode.
 
 ## [novara11.R1] - 2026-10-22
@@ -52,10 +65,10 @@ A focused editor hotfix: image insertion, image selection and toolbar focus in t
 
 ### Fixed
 
-- **Image insertion in the HTML editor** — the file picker enumerated its selection as `IEnumShellItems` although `IFileOpenDialog::GetResults` returns `IShellItemArray`, so every pick ended in "Operation failed". The picker now uses the correct interface, and multiple images can be selected at once.
-- **Multiple images** — selected images are inserted in order; the last one stays selected, and consecutive inserts no longer replace the previous image.
-- **Image selection** — clicking beside an image, clicking the title or pressing Esc clears the selection; opening a document no longer auto-selects an image, and a full-width image can always be deselected from the title or with Esc.
-- **Toolbar focus** — clicking any HTML toolbar button no longer steals native focus from the editor; the caret stays in the content area, including after the image picker closes or is cancelled.
+- **Image insertion in the HTML editor**: the file picker enumerated its selection as `IEnumShellItems` although `IFileOpenDialog::GetResults` returns `IShellItemArray`, so every pick ended in "Operation failed". The picker now uses the correct interface, and multiple images can be selected at once.
+- **Multiple images**: selected images are inserted in order; the last one stays selected, and consecutive inserts no longer replace the previous image.
+- **Image selection**: clicking beside an image, clicking the title or pressing Esc clears the selection; opening a document no longer auto-selects an image, and a full-width image can always be deselected from the title or with Esc.
+- **Toolbar focus**: clicking any HTML toolbar button no longer steals native focus from the editor; the caret stays in the content area, including after the image picker closes or is cancelled.
 
 ## [novara11] - 2026-10-19
 
@@ -65,11 +78,11 @@ A "Hardened" release: no feature sprawl — instead, everything already in use g
 
 ### Added
 
-- **v5 database container** — Argon2id key derivation, self-describing header parameters and an unlock-free SHA-256 integrity precheck; v2/v3 databases can upgrade after unlocking (decline once and it stops asking; a manual entry stays in Settings).
-- **Partition-level incremental sync uploads** — only partitions that actually changed are uploaded.
-- **Signed update manifests** — `latest.json` ships with an ECDSA P-521 signature; a missing or invalid signature rejects the update outright (fail-closed supply-chain protection).
-- **Snapshot integrity manifests and tiered retention** — every backup snapshot records its SHA-256 and is verified before restore; retention upgrades to "latest 10 plus daily (7 days) / weekly (4 weeks) / monthly (3 months) anchors".
-- **Optional in-app auto update check (off by default)** — the release's only behavioral addition, deliberately small: enable it from the "You're up to date" dialog and the same static-manifest check runs about 25 seconds after launch, then every 6 hours; a lightweight in-app reminder takes you straight to the download, and dismissing it suppresses the reminder for that version. Manual checks work exactly as before.
+- **v5 database container**: Argon2id key derivation, self-describing header parameters and an unlock-free SHA-256 integrity precheck; v2/v3 databases can upgrade after unlocking (decline once and it stops asking; a manual entry stays in Settings).
+- **Partition-level incremental sync uploads**: only partitions that actually changed are uploaded.
+- **Signed update manifests**: `latest.json` ships with an ECDSA P-521 signature; a missing or invalid signature rejects the update outright (fail-closed supply-chain protection).
+- **Snapshot integrity manifests and tiered retention**: every backup snapshot records its SHA-256 and is verified before restore; retention upgrades to "latest 10 plus daily (7 days) / weekly (4 weeks) / monthly (3 months) anchors".
+- **Optional in-app auto update check (off by default)**: the release's only behavioral addition, deliberately small: enable it from the "You're up to date" dialog and the same static-manifest check runs about 25 seconds after launch, then every 6 hours; a lightweight in-app reminder takes you straight to the download, and dismissing it suppresses the reminder for that version. Manual checks work exactly as before.
 
 ### Changed
 
@@ -82,11 +95,11 @@ A "Hardened" release: no feature sprawl — instead, everything already in use g
 
 Roughly **470 issues** were found and fixed across this cycle in multiple full-codebase review passes. Highlights:
 
-- **Restart race (long-standing)** — after switching themes or languages the app occasionally quit without relaunching, needing a manual start. A mismatch between the single-instance kernel object's lifetime and how a fresh instance tests for it; fixed for good.
-- **Three sync-direction defects** — a device could get permanently stuck pushing after server-side chunk recycling (the local cache is now cleared and the push retried immediately); a failed force-push no longer leaves the version ledger out of step with reality; "take remote" no longer aborts silently on corrupted data and reports a readable error.
-- **Dialog infrastructure** — with a previously opened dialog in the session, dragging the window extremely narrow could crash the app (negative width computation).
-- **Auto-check scheduling** — users with auto-lock fired a redundant pair of update requests on every unlock, and unhandled reminders could reappear.
-- **Lockout consistency** — the "5 wrong attempts" lockout behaves identically at every entrance, and the correct password is rejected while locked.
+- **Restart race (long-standing)**: after switching themes or languages the app occasionally quit without relaunching, needing a manual start. A mismatch between the single-instance kernel object's lifetime and how a fresh instance tests for it; fixed for good.
+- **Three sync-direction defects**: a device could get permanently stuck pushing after server-side chunk recycling (the local cache is now cleared and the push retried immediately); a failed force-push no longer leaves the version ledger out of step with reality; "take remote" no longer aborts silently on corrupted data and reports a readable error.
+- **Dialog infrastructure**: with a previously opened dialog in the session, dragging the window extremely narrow could crash the app (negative width computation).
+- **Auto-check scheduling**: users with auto-lock fired a redundant pair of update requests on every unlock, and unhandled reminders could reappear.
+- **Lockout consistency**: the "5 wrong attempts" lockout behaves identically at every entrance, and the correct password is rejected while locked.
 - The remaining ~460 fixes cover robustness and consistency across memos, paths, plans, records, search, the recycle bin, settings, tools, the lock screen, desktop stickies, sync, the MCP interface, update checks and storage.
 
 ## [10.3.0] - 2026-10-11
@@ -213,22 +226,22 @@ This release is about being verifiable from the outside. The feature list is sho
 
 ### Added
 
-- **Official container image** — `ghcr.io/novara-owner/novara-sync` (mirrored on Docker Hub): multi-stage build, runs as a non-root user, `HEALTHCHECK` on `/healthz`, and a startup self-check that probes the data root with a real write — an unwritable directory exits immediately with actionable `chown` guidance instead of failing per request. The image and the bare binary are verified to behave identically. amd64 (x86-64).
-- **Compose + Caddy, one command** — `deploy/compose/` brings up the sync server and an automatic-HTTPS reverse proxy together, with a first-run flow of three steps: create a space, start the stack, pair a device. The Caddyfile is parameterized so bare-metal and compose users share one file; plain HTTP and self-signed TLS are documented fallbacks.
-- **Space administration CLI** — `NovaraSync space create|list|show|delete|rotate-secret`: `--json` on every command, exit codes 0 (success) / 1 (business failure) / 2 (command-line error), fully non-interactive. Deletion is a local CLI operation by design — the server API exposes no delete endpoint, by contract.
-- **Per-release verification attachments** — `SHA256SUMS` for the installer, `IMAGES.txt` pinning the image digests, and an SBOM (SPDX, Syft-generated); how to use them is documented in [docs/VERIFYING.md](docs/VERIFYING.md).
-- **Export as image** — a diary entry or the whole memo collection as crisp PNG long-images in two widths (820px desktop, 420px mobile), rendered off-screen and sliced automatically for very long content; sensitive exports are gated behind the privacy lock and a plain-text warning.
-- **Paper themes** — four reading-friendly paper palettes (Cream / Almond / Kraft / Newsprint) that recolor the app, the editors and the desktop sticky notes, with softened brand accents; every hard-coded brand blue in the UI now follows one source.
-- **Animation toggle** — one switch turns motion off app-wide (card entrances, page transitions, hover lifts) for accessibility and low-end hardware; dialogs, press feedback and the collapse animations keep their feedback role.
-- **Check for updates** — a click in Settings fetches a static manifest, downloads the installer with a progress bar, verifies its SHA-256 and hands off to a silent install. No background polling, and every request shows up in the network activity panel.
-- **Desktop sticky notes, rebuilt** — frameless pure-color cards with system rounded corners, a 24-color self-contained palette, per-note color and size persistence, and context menus that follow the main app.
-- **Edge menu** — the hamburger handle moves to the screen edge as a two-stage slide-out panel; the docking side is configurable in Settings.
+- **Official container image**: `ghcr.io/novara-owner/novara-sync` (mirrored on Docker Hub): multi-stage build, runs as a non-root user, `HEALTHCHECK` on `/healthz`, and a startup self-check that probes the data root with a real write — an unwritable directory exits immediately with actionable `chown` guidance instead of failing per request. The image and the bare binary are verified to behave identically. amd64 (x86-64).
+- **Compose + Caddy, one command**: `deploy/compose/` brings up the sync server and an automatic-HTTPS reverse proxy together, with a first-run flow of three steps: create a space, start the stack, pair a device. The Caddyfile is parameterized so bare-metal and compose users share one file; plain HTTP and self-signed TLS are documented fallbacks.
+- **Space administration CLI**: `NovaraSync space create|list|show|delete|rotate-secret`: `--json` on every command, exit codes 0 (success) / 1 (business failure) / 2 (command-line error), fully non-interactive. Deletion is a local CLI operation by design — the server API exposes no delete endpoint, by contract.
+- **Per-release verification attachments**: `SHA256SUMS` for the installer, `IMAGES.txt` pinning the image digests, and an SBOM (SPDX, Syft-generated); how to use them is documented in [docs/VERIFYING.md](docs/VERIFYING.md).
+- **Export as image**: a diary entry or the whole memo collection as crisp PNG long-images in two widths (820px desktop, 420px mobile), rendered off-screen and sliced automatically for very long content; sensitive exports are gated behind the privacy lock and a plain-text warning.
+- **Paper themes**: four reading-friendly paper palettes (Cream / Almond / Kraft / Newsprint) that recolor the app, the editors and the desktop sticky notes, with softened brand accents; every hard-coded brand blue in the UI now follows one source.
+- **Animation toggle**: one switch turns motion off app-wide (card entrances, page transitions, hover lifts) for accessibility and low-end hardware; dialogs, press feedback and the collapse animations keep their feedback role.
+- **Check for updates**: a click in Settings fetches a static manifest, downloads the installer with a progress bar, verifies its SHA-256 and hands off to a silent install. No background polling, and every request shows up in the network activity panel.
+- **Desktop sticky notes, rebuilt**: frameless pure-color cards with system rounded corners, a 24-color self-contained palette, per-note color and size persistence, and context menus that follow the main app.
+- **Edge menu**: the hamburger handle moves to the screen edge as a two-stage slide-out panel; the docking side is configurable in Settings.
 
 ### Changed
 
-- **New installs start on the Almond paper theme** — existing installations keep whatever theme they had, and old versions that do not know paper fall back to the system theme.
+- **New installs start on the Almond paper theme**: existing installations keep whatever theme they had, and old versions that do not know paper fall back to the system theme.
 - **Server components move to .NET 10 LTS** (`Novara.Server`, `Novara.Sync.Server`) while the desktop app and the shared `Novara.Core` stay on .NET 8. No storage-format, schema or contract change of any kind.
-- **Help center** — the documentation moved to [novara.xin/help/](https://novara.xin/help/) (36 pages: getting started, features, security, sync, self-hosting, reference). The app's help links and the installer's post-install checkbox now point there; the retired single-file deployment guide is superseded by `deploy/README.md`, `deploy/compose/README.md` and the help center.
+- **Help center**: the documentation moved to [novara.xin/help/](https://novara.xin/help/) (36 pages: getting started, features, security, sync, self-hosting, reference). The app's help links and the installer's post-install checkbox now point there; the retired single-file deployment guide is superseded by `deploy/README.md`, `deploy/compose/README.md` and the help center.
 
 ### Fixed
 
@@ -240,16 +253,16 @@ This release is about being verifiable from the outside. The feature list is sho
 
 ### Added
 
-- **Cross-device sync** — the whole database stays converged across every device you pair, end-to-end encrypted with the same `.novaenc` v4 container used by snapshots and encrypted backups. Pairing takes three values (server URL, space id, enrollment secret); the space key is generated on your first device and never reaches the server. Your PC remains the authority: wipe the server and one push rebuilds it.
-- **NovaraSync — a self-hosted server in the installer** — one self-contained executable, so the server machine needs no .NET runtime. It stores versioned ciphertext with retention count and total-size limits, authenticates devices with tokens (constant-time comparison plus failure rate limiting), and supports device registration and revocation. Two one-click scripts ship beside it: one creates the space and prints its credentials exactly once, the other starts the server; both pin the data directory to a user-writable location.
-- **Web reader and limited editor** — the snapshot shell now loads live ciphertext from your server and can edit memos, to-dos and notes; changes are re-encrypted locally and uploaded together with the version they were based on. Plaintext never persists in the page: nothing is stored, the clipboard is cleared after 30 seconds, and memory is cleared after 5 minutes idle.
-- **Conflict handling, stated honestly** — when two devices change the same version the later write wins, and the overwritten version is kept as a conflict copy. The desktop app offers a side-by-side comparison where you keep one side, export the other, or overwrite deliberately.
-- **Device center and sync audit** — paired devices with trust state and last-sync time, per-device token revocation and reset, and a local audit log of every upload, download, conflict detection and conflict resolution.
-- **Connected settings card** — server address, device name and token, the sync switch, push frequency (every save / 5 minutes / manual), last sync time and server version, in one card.
+- **Cross-device sync**: the whole database stays converged across every device you pair, end-to-end encrypted with the same `.novaenc` v4 container used by snapshots and encrypted backups. Pairing takes three values (server URL, space id, enrollment secret); the space key is generated on your first device and never reaches the server. Your PC remains the authority: wipe the server and one push rebuilds it.
+- **NovaraSync — a self-hosted server in the installer**: one self-contained executable, so the server machine needs no .NET runtime. It stores versioned ciphertext with retention count and total-size limits, authenticates devices with tokens (constant-time comparison plus failure rate limiting), and supports device registration and revocation. Two one-click scripts ship beside it: one creates the space and prints its credentials exactly once, the other starts the server; both pin the data directory to a user-writable location.
+- **Web reader and limited editor**: the snapshot shell now loads live ciphertext from your server and can edit memos, to-dos and notes; changes are re-encrypted locally and uploaded together with the version they were based on. Plaintext never persists in the page: nothing is stored, the clipboard is cleared after 30 seconds, and memory is cleared after 5 minutes idle.
+- **Conflict handling, stated honestly**: when two devices change the same version the later write wins, and the overwritten version is kept as a conflict copy. The desktop app offers a side-by-side comparison where you keep one side, export the other, or overwrite deliberately.
+- **Device center and sync audit**: paired devices with trust state and last-sync time, per-device token revocation and reset, and a local audit log of every upload, download, conflict detection and conflict resolution.
+- **Connected settings card**: server address, device name and token, the sync switch, push frequency (every save / 5 minutes / manual), last sync time and server version, in one card.
 
 ### Changed
 
-- **Sync is opt-in and gated on the privacy lock** — a plaintext vault refuses to enable it and is guided to set a lock first; nothing leaves your machine unencrypted.
+- **Sync is opt-in and gated on the privacy lock**: a plaintext vault refuses to enable it and is guided to set a lock first; nothing leaves your machine unencrypted.
 - **The installer now also carries the sync server** (about +40 MiB), so a self-hosted setup needs no separate download.
 
 ### Fixed
@@ -262,26 +275,26 @@ A pre-release verification of the whole codebase (extensive pre-release verifica
 
 ### Added
 
-- **Novara Snapshot** — export the whole database (or a chosen subset: memos / file paths / todos & notes / records, soft-deleted items always excluded) as a single self-contained encrypted HTML viewer. Double-click it or host it on your own NAS / server / static hosting; unlock with a password and browse read-only, completely offline. The embedded ciphertext reuses the `.novaenc` v4 container — 44-byte self-describing header as AES-GCM additional data, PBKDF2-SHA256 at 3,000,000 iterations, gzip-compressed payload — the same versioned contract as encrypted backups.
-- **Viewer feature set** — four read-only sections with per-tab search (Enter to run, aligned with the desktop app), masked fields with tap-to-reveal and one-tap copy, live RFC 6238 TOTP codes computed locally in the browser, a light/dark theme toggle in the title bar (light by default, not persisted), a sidebar with tabs and an official-site link, and an honest "data as of" timestamp in the drawer. Entry icons mirror the desktop app's full icon set.
-- **Mandatory encryption gate** — a plaintext vault refuses to export a snapshot and is guided to set a privacy lock first; every exported snapshot is encrypted, no exceptions. Two password paths: reuse the privacy-lock password, or set an independent one that Novara never stores (with a public-hosting strength warning).
-- **Honest degradation** — on plain HTTP the viewer explains that secure context features are limited instead of failing as a wrong password; unsupported browsers are told their limits up front.
-- **Deployment guide** — a hosted, mobile-first guide (novara.xin/snapshot-guide.html) covering local, LAN, and self-hosted public deployment, reachable from the export dialog's "Deployment Help" button.
+- **Novara Snapshot**: export the whole database (or a chosen subset: memos / file paths / todos & notes / records, soft-deleted items always excluded) as a single self-contained encrypted HTML viewer. Double-click it or host it on your own NAS / server / static hosting; unlock with a password and browse read-only, completely offline. The embedded ciphertext reuses the `.novaenc` v4 container — 44-byte self-describing header as AES-GCM additional data, PBKDF2-SHA256 at 3,000,000 iterations, gzip-compressed payload — the same versioned contract as encrypted backups.
+- **Viewer feature set**: four read-only sections with per-tab search (Enter to run, aligned with the desktop app), masked fields with tap-to-reveal and one-tap copy, live RFC 6238 TOTP codes computed locally in the browser, a light/dark theme toggle in the title bar (light by default, not persisted), a sidebar with tabs and an official-site link, and an honest "data as of" timestamp in the drawer. Entry icons mirror the desktop app's full icon set.
+- **Mandatory encryption gate**: a plaintext vault refuses to export a snapshot and is guided to set a privacy lock first; every exported snapshot is encrypted, no exceptions. Two password paths: reuse the privacy-lock password, or set an independent one that Novara never stores (with a public-hosting strength warning).
+- **Honest degradation**: on plain HTTP the viewer explains that secure context features are limited instead of failing as a wrong password; unsupported browsers are told their limits up front.
+- **Deployment guide**: a hosted, mobile-first guide (novara.xin/snapshot-guide.html) covering local, LAN, and self-hosted public deployment, reachable from the export dialog's "Deployment Help" button.
 
 ## [6.2.0] - 2026-09-07
 
 ### Added
 
-- **Small-window dialog adaptation** — a unified pass across all pages: confirm buttons are pinned to the card bottom instead of floating inside scroll areas, scroll regions get bounded heights, dialogs are clamped to the viewport and re-clamped live while the window resizes, and the welcome-tour carousel scales down centrally. Twelve dialogs that could overflow on split-screen or short windows now keep their buttons visible and their content scrollable.
-- **Note dialog full-page scrolling** — the new/edit note dialog (now a fixed 600 px wide) pins its title and confirm button and scrolls the icon, name, and auto-growing content area as one page, so long notes stay editable on short windows instead of the input being squeezed into two clipped lines.
-- **Infinite icon ring** — the icon pickers in the group / entry / workspace dialogs now scroll seamlessly in both directions (a three-fold mirrored carousel), map the mouse wheel to horizontal scrolling, and animate-center the selection; reopening a picker no longer keeps a stale highlight, and edit dialogs restore the saved icon correctly.
-- **Editor body placeholder** — rich-text and markdown editors show a "start writing" placeholder when the body is empty, implemented with the Tiptap official CSS recipe; the markdown input font now matches the preview (Segoe UI).
+- **Small-window dialog adaptation**: a unified pass across all pages: confirm buttons are pinned to the card bottom instead of floating inside scroll areas, scroll regions get bounded heights, dialogs are clamped to the viewport and re-clamped live while the window resizes, and the welcome-tour carousel scales down centrally. Twelve dialogs that could overflow on split-screen or short windows now keep their buttons visible and their content scrollable.
+- **Note dialog full-page scrolling**: the new/edit note dialog (now a fixed 600 px wide) pins its title and confirm button and scrolls the icon, name, and auto-growing content area as one page, so long notes stay editable on short windows instead of the input being squeezed into two clipped lines.
+- **Infinite icon ring**: the icon pickers in the group / entry / workspace dialogs now scroll seamlessly in both directions (a three-fold mirrored carousel), map the mouse wheel to horizontal scrolling, and animate-center the selection; reopening a picker no longer keeps a stale highlight, and edit dialogs restore the saved icon correctly.
+- **Editor body placeholder**: rich-text and markdown editors show a "start writing" placeholder when the body is empty, implemented with the Tiptap official CSS recipe; the markdown input font now matches the preview (Segoe UI).
 
 ### Changed
 
-- **Region-based pinning (memo page)** — pinning now has one well-defined meaning: a pinned entry rises to the top of its own region (inside its group, or within the ungrouped stack) and never escapes it; a pinned group — globally unique — rises to the top of the list together with all its entries. Re-pinning within the same region displaces the old pin, unpinning keeps the card in place, and pinned cards cannot be dragged.
-- **Ownership changes strip personal marks** — moving an entry into or out of a group (and group-deletion rescue, soft-delete to the recycle bin, or MCP group changes) now clears its star and pin, since those belong to the region rather than the entry; editing an entry keeps them.
-- **Editor toolbar icons reworked** — undo, redo, and clear-formatting each get a distinct, conventional icon (clear-formatting previously borrowed the redo glyph).
+- **Region-based pinning (memo page)**: pinning now has one well-defined meaning: a pinned entry rises to the top of its own region (inside its group, or within the ungrouped stack) and never escapes it; a pinned group — globally unique — rises to the top of the list together with all its entries. Re-pinning within the same region displaces the old pin, unpinning keeps the card in place, and pinned cards cannot be dragged.
+- **Ownership changes strip personal marks**: moving an entry into or out of a group (and group-deletion rescue, soft-delete to the recycle bin, or MCP group changes) now clears its star and pin, since those belong to the region rather than the entry; editing an entry keeps them.
+- **Editor toolbar icons reworked**: undo, redo, and clear-formatting each get a distinct, conventional icon (clear-formatting previously borrowed the redo glyph).
 
 ### Fixed
 
@@ -298,11 +311,11 @@ A pre-release verification of the whole codebase (extensive pre-release verifica
 
 ### Added
 
-- **Motion design system** — one token-based animation layer drives the whole UI: a "hidden-light" navigation glow that traces the selected tab, page transitions, dialog depth and staggered entrances, card entrances, and press feedback. Durations and easing curves come from a single source (`Services/Motion.cs`), so motion stays consistent instead of accumulating one-off effects.
-- **Workspaces** — lightweight virtual groups that span all five data types. Assign cards to a space and switching spaces reshapes every list at once; the database itself stays flat, nothing moves.
-- **Quick Capture** — a global hotkey opens an always-on-top entry box from any app; dispatch the text to a memo, todo, or note and get back to work.
-- **Network activity indicator** — the title bar shows a local-only state and briefly names the endpoint whenever Novara makes one of its user-triggered API calls, so outbound traffic is never silent.
-- **Welcome tour** — a four-page walkthrough on first launch, built from the real UI: menus, navigation, the desktop-note demo, and the privacy lock.
+- **Motion design system**: one token-based animation layer drives the whole UI: a "hidden-light" navigation glow that traces the selected tab, page transitions, dialog depth and staggered entrances, card entrances, and press feedback. Durations and easing curves come from a single source (`Services/Motion.cs`), so motion stays consistent instead of accumulating one-off effects.
+- **Workspaces**: lightweight virtual groups that span all five data types. Assign cards to a space and switching spaces reshapes every list at once; the database itself stays flat, nothing moves.
+- **Quick Capture**: a global hotkey opens an always-on-top entry box from any app; dispatch the text to a memo, todo, or note and get back to work.
+- **Network activity indicator**: the title bar shows a local-only state and briefly names the endpoint whenever Novara makes one of its user-triggered API calls, so outbound traffic is never silent.
+- **Welcome tour**: a four-page walkthrough on first launch, built from the real UI: menus, navigation, the desktop-note demo, and the privacy lock.
 
 ### Changed
 
@@ -323,16 +336,16 @@ A pre-release verification of the whole codebase (extensive pre-release verifica
 
 ### Added
 
-- **TOTP two-factor** — paste an `otpauth://` URI or a Base32 secret into email / account / website / WiFi entries. Memo cards show a live 6-digit code with remaining seconds, a countdown bar, and one-click copy.
-- **Agent Permission Center** — each approved MCP client gets its own 20-bit permission matrix (read / create / update / delete across the five data types). New clients start read-only everywhere except memos; deletion additionally requires a global master switch. Unauthorized attempts land in the audit log.
-- **Database health check** — the data overview card gains encryption status, latest backup, snapshot count, file integrity, and orphan-reference indicators.
-- **Secret generator** — random passwords, UUIDs, and tokens generated inside entry dialogs.
-- **Command palette** — Ctrl+K doubles as a command launcher via a `>` prefix: create items, open pages, lock now.
-- **Remark copy buttons** — remark fields gained one-click copy buttons alongside the other sensitive fields.
+- **TOTP two-factor**: paste an `otpauth://` URI or a Base32 secret into email / account / website / WiFi entries. Memo cards show a live 6-digit code with remaining seconds, a countdown bar, and one-click copy.
+- **Agent Permission Center**: each approved MCP client gets its own 20-bit permission matrix (read / create / update / delete across the five data types). New clients start read-only everywhere except memos; deletion additionally requires a global master switch. Unauthorized attempts land in the audit log.
+- **Database health check**: the data overview card gains encryption status, latest backup, snapshot count, file integrity, and orphan-reference indicators.
+- **Secret generator**: random passwords, UUIDs, and tokens generated inside entry dialogs.
+- **Command palette**: Ctrl+K doubles as a command launcher via a `>` prefix: create items, open pages, lock now.
+- **Remark copy buttons**: remark fields gained one-click copy buttons alongside the other sensitive fields.
 
 ### Changed
 
-- **Key derivation hardened (format v3)** — PBKDF2-SHA256 iterations raised from 100,000 to 3,000,000 (about 340 ms unlock on the reference machine). v2 databases migrate through a one-time opt-in prompt; the lock-screen password hash moved to PBKDF2 as well. Databases upgraded to v3 cannot be opened by versions 5.2.0 and earlier.
+- **Key derivation hardened (format v3)**: PBKDF2-SHA256 iterations raised from 100,000 to 3,000,000 (about 340 ms unlock on the reference machine). v2 databases migrate through a one-time opt-in prompt; the lock-screen password hash moved to PBKDF2 as well. Databases upgraded to v3 cannot be opened by versions 5.2.0 and earlier.
 - **Desktop sticky-note host ships as a complete self-contained bundle** in a `Host\` subfolder — the old bare-exe deployment died instantly on clean machines (Event 1023, "The application to execute does not exist").
 - Soft-delete confirmation dialogs unified across all pages; refreshed trash / lock / command-line icons.
 
@@ -345,7 +358,7 @@ A pre-release verification of the whole codebase (extensive pre-release verifica
 
 ### Added
 
-- **Encrypted backup export / import (`.novaenc`)** — a self-contained v4 container (password → KDF → AES-256-GCM, header bound as AAD) protected by a separate backup password with a strength meter. Plaintext exports now warn that the file contains sensitive data.
+- **Encrypted backup export / import (`.novaenc`)**: a self-contained v4 container (password → KDF → AES-256-GCM, header bound as AAD) protected by a separate backup password with a strength meter. Plaintext exports now warn that the file contains sensitive data.
 
 ### Fixed
 
@@ -355,8 +368,8 @@ A pre-release verification of the whole codebase (extensive pre-release verifica
 
 ### Added
 
-- **MCP audit log** — every agent call is recorded locally: who (process), when, which tool, which object, and the result — including denied attempts. Viewable from the MCP settings card.
-- **Auto-Lock & Lock Now** — lock on demand (Ctrl+Shift+L), after an idle timeout (5 / 10 / 30 / 60 minutes), or when Windows locks its session.
+- **MCP audit log**: every agent call is recorded locally: who (process), when, which tool, which object, and the result — including denied attempts. Viewable from the MCP settings card.
+- **Auto-Lock & Lock Now**: lock on demand (Ctrl+Shift+L), after an idle timeout (5 / 10 / 30 / 60 minutes), or when Windows locks its session.
 - **SHA-256 integrity headers** for plaintext exports; older MD5-headered files remain importable via dual-header detection.
 
 ### Fixed
@@ -367,24 +380,24 @@ A pre-release verification of the whole codebase (extensive pre-release verifica
 
 ### Added
 
-- **MCP Agent interface** — a native MCP server (`NovaraMCP.exe`) exposing 14 tools across five data types (`memo` / `todo` / `note` / `diary` / `path`): `create_*`, `update_*`, `delete_item`, `list_items`, `read_item`, and `search_items`.
-- **Records page** — Markdown documents join the HTML diary: source/preview split editor (WebView2 + markdown-it), Markdown import, a filter bar, and per-card format badges.
-- **API relay probe** — an eight-probe detection system (identity, capability benchmark, format compliance, token billing, tool calling, hidden injection, response poisoning, long-context truncation) that produces a weighted risk verdict, with randomized nonce-tagged prompts and a local updatable `ProbeDataSet.json`.
-- **API status diagnosis** — a second detection entry that infers balance presence, reads metadata, and measures latency / TTFT.
-- **8 memo entry types** — Bank Card, WiFi, and ID added.
-- **CSV import/export** — auto-detects Novara, KeePass, and Bitwarden formats.
-- **PDF / HTML collection export** — export all records as a printable HTML or PDF collection.
-- **Indexed + fuzzy global search** — faster Ctrl+K with subsequence fuzzy matching and title-first ranking.
-- **Windows Hello unlock** — biometric / PIN unlock for the privacy lock.
-- **Rolling auto-backup** — up to 10 local snapshots with restore.
+- **MCP Agent interface**: a native MCP server (`NovaraMCP.exe`) exposing 14 tools across five data types (`memo` / `todo` / `note` / `diary` / `path`): `create_*`, `update_*`, `delete_item`, `list_items`, `read_item`, and `search_items`.
+- **Records page**: Markdown documents join the HTML diary: source/preview split editor (WebView2 + markdown-it), Markdown import, a filter bar, and per-card format badges.
+- **API relay probe**: an eight-probe detection system (identity, capability benchmark, format compliance, token billing, tool calling, hidden injection, response poisoning, long-context truncation) that produces a weighted risk verdict, with randomized nonce-tagged prompts and a local updatable `ProbeDataSet.json`.
+- **API status diagnosis**: a second detection entry that infers balance presence, reads metadata, and measures latency / TTFT.
+- **8 memo entry types**: Bank Card, WiFi, and ID added.
+- **CSV import/export**: auto-detects Novara, KeePass, and Bitwarden formats.
+- **PDF / HTML collection export**: export all records as a printable HTML or PDF collection.
+- **Indexed + fuzzy global search**: faster Ctrl+K with subsequence fuzzy matching and title-first ranking.
+- **Windows Hello unlock**: biometric / PIN unlock for the privacy lock.
+- **Rolling auto-backup**: up to 10 local snapshots with restore.
 
 ### Changed
 
-- **"Diary" tab renamed to "Records"** — the long-form page now hosts both HTML diary and Markdown documents.
+- **"Diary" tab renamed to "Records"**: the long-form page now hosts both HTML diary and Markdown documents.
 
 ### Security
 
-- **MCP security model** — off by default; token authentication (fixed-time comparison); database-unlock gate; per-process authorization whitelist; a separate delete permission; sensitive-field redaction with anti-relabeling protection.
+- **MCP security model**: off by default; token authentication (fixed-time comparison); database-unlock gate; per-process authorization whitelist; a separate delete permission; sensitive-field redaction with anti-relabeling protection.
 
 ## [4.0.0] - 2026-08-18
 

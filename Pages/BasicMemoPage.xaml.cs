@@ -25,6 +25,8 @@ public sealed partial class BasicMemoPage : Page
     private Services.IconRing? _iconRing;
     private string _entrySelectedIcon = "";
     private Services.IconRing? _entryIconRing;
+    private bool _entryIconBuilt;
+    private bool _entryDialogVeilShown;
     private readonly System.Random _iconRandom = new();
 
     private string _selectedEntryType = "";
@@ -326,10 +328,26 @@ private MenuFlyout BuildContextMenu()
             };
             item.Click += (s, e) =>
             {
-                _selectedEntryType = type;
-                EntryTypeButtonText.Text = TypeLabel(type);
-                EntryTypeButtonText.Foreground = App.GetBrush("AppTextPrimaryBrush");
-                ApplyEntryFormLayout(type);
+                var prevType = _selectedEntryType;
+                try
+                {
+                    _selectedEntryType = type;
+                    EntryTypeButtonText.Text = TypeLabel(type);
+                    EntryTypeButtonText.Foreground = App.GetBrush("AppTextPrimaryBrush");
+                    ApplyEntryFormLayoutWithRetry(type);
+                }
+                catch (Exception ex)
+                {
+
+                    CrashLogger.LogNote("MemoTypeSwitch", ex.Message);
+                    App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+                    if (!string.IsNullOrEmpty(prevType) && prevType != type)
+                    {
+                        _selectedEntryType = prevType;
+                        EntryTypeButtonText.Text = TypeLabel(prevType);
+                        try { ApplyEntryFormLayoutWithRetry(prevType); } catch { }
+                    }
+                }
             };
             menu.Items.Add(item);
         }
@@ -539,7 +557,7 @@ private MenuFlyout BuildContextMenu()
 
         try
         {
-            ApplyEntryFormLayout("邮箱");
+            ApplyEntryFormLayoutWithRetry("邮箱");
             ResetEntryTypeForms();
             EntryTypeSection.Visibility = Visibility.Collapsed;
         }
@@ -871,8 +889,32 @@ private MenuFlyout BuildContextMenu()
         DialogDepth.VeilShow();
         DialogShowAnimation.Begin();
         _confirming = false;
-        InitializeIcons();
-        LoadUngroupedEntries();
+
+
+        try
+        {
+            InitializeIcons();
+        }
+        catch (Exception ex)
+        {
+
+            _selectedIcon = "";
+            _iconRing?.Highlight(null);
+            CrashLogger.LogNote("MemoNewGroupDialog", ex.Message);
+            App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+        }
+        try
+        {
+            LoadUngroupedEntries();
+        }
+        catch (Exception ex)
+        {
+
+            UngroupedEntriesPanel.Children.Clear();
+            UngroupedListSection.Visibility = Visibility.Collapsed;
+            CrashLogger.LogNote("MemoNewGroupDialog", ex.Message);
+            App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+        }
 
 
 
@@ -985,15 +1027,28 @@ private MenuFlyout BuildContextMenu()
         _iconRing ??= new Services.IconRing(IconScrollViewer, IconPanel);
         _iconRing.Tapped -= GroupIconRingTapped;
         _iconRing.Tapped += GroupIconRingTapped;
-        _iconRing.Build(iconFiles.Select(f => System.IO.Path.GetFileNameWithoutExtension(f) ?? string.Empty), tag => new Border
+        for (int attempt = 0; ; attempt++)
         {
-            Width = 48, Height = 48, CornerRadius = new CornerRadius(12),
-            Background = App.GetBrush("AppSurfaceOverlayBrush"),
-            Tag = tag,
-            Child = IconData.GroupIconMap.TryGetValue(tag, out var key)
-                ? new Viewbox { Width = 24, Height = 24, Stretch = Stretch.Uniform, Child = new PathIcon { Data = App.CreateGeometry(IconData.GetGroupPath(key)), Foreground = App.GetBrush("IconForegroundBrush"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } }
-                : null
-        });
+            try
+            {
+                _iconRing.Build(iconFiles.Select(f => System.IO.Path.GetFileNameWithoutExtension(f) ?? string.Empty), tag => new Border
+                {
+                    Width = 48, Height = 48, CornerRadius = new CornerRadius(12),
+                    Background = App.GetBrush("AppSurfaceOverlayBrush"),
+                    Tag = tag,
+                    Child = IconData.GroupIconMap.TryGetValue(tag, out var key)
+                        ? new Viewbox { Width = 24, Height = 24, Stretch = Stretch.Uniform, Child = new PathIcon { Data = App.CreateGeometry(IconData.GetGroupPath(key)), Foreground = App.GetBrush("IconForegroundBrush"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } }
+                        : null
+                });
+                break;
+            }
+            catch (Exception)
+            {
+
+                IconPanel.Children.Clear();
+                if (attempt >= 2) throw;
+            }
+        }
         _selectedIcon = "";
         _iconRing?.Highlight(null);
     }
@@ -1012,17 +1067,32 @@ private MenuFlyout BuildContextMenu()
     private void LoadEntryIconSelector()
     {
 
-        if (EntryIconPanel.Children.Count > 0) return;
-        _entryIconRing ??= new Services.IconRing(EntryIconScrollViewer, EntryIconPanel);
-        _entryIconRing.Tapped -= EntryIconRingTapped;
-        _entryIconRing.Tapped += EntryIconRingTapped;
-        _entryIconRing.Build(IconData.GroupIconKeysInOrder(), key => new Border
+        if (_entryIconBuilt) return;
+        var ring = _entryIconRing ??= new Services.IconRing(EntryIconScrollViewer, EntryIconPanel);
+        ring.Tapped -= EntryIconRingTapped;
+        ring.Tapped += EntryIconRingTapped;
+        for (int attempt = 0; ; attempt++)
         {
-            Width = 48, Height = 48, CornerRadius = new CornerRadius(12),
-            Background = App.GetBrush("AppSurfaceOverlayBrush"),
-            Tag = key,
-            Child = new Viewbox { Width = 24, Height = 24, Stretch = Stretch.Uniform, Child = new PathIcon { Data = App.CreateGeometry(IconData.GetGroupPath(key)), Foreground = App.GetBrush("IconForegroundBrush") } }
-        });
+            try
+            {
+                ring.Build(IconData.GroupIconKeysInOrder(), key => new Border
+                {
+                    Width = 48, Height = 48, CornerRadius = new CornerRadius(12),
+                    Background = App.GetBrush("AppSurfaceOverlayBrush"),
+                    Tag = key,
+                    Child = new Viewbox { Width = 24, Height = 24, Stretch = Stretch.Uniform, Child = new PathIcon { Data = App.CreateGeometry(IconData.GetGroupPath(key)), Foreground = App.GetBrush("IconForegroundBrush") } }
+                });
+                _entryIconBuilt = true;
+                break;
+            }
+            catch (Exception)
+            {
+
+                EntryIconPanel.Children.Clear();
+                _entryIconBuilt = false;
+                if (attempt >= 2) throw;
+            }
+        }
         _entrySelectedIcon = "";
     }
 
@@ -1076,7 +1146,7 @@ private MenuFlyout BuildContextMenu()
                 Foreground = App.GetBrush("AppTextPrimaryBrush"),
                 FontSize = 13
             };
-            UngroupedEntriesPanel.Children.Add(checkBox);
+            AddChildWithRetry(UngroupedEntriesPanel, checkBox);
         }
 
 
@@ -1856,22 +1926,17 @@ private MenuFlyout BuildContextMenu()
             _editOrigName = name;
             _editOrigIcon = me.IconKey ?? "";
             _editOrigFields = fields;
-            _selectedEntryType = type;
-            NewEntryDialogTitle.Text = App.GetString("Memo_Entry_EditTitle");
-            EntryTypeSection.Visibility = Visibility.Collapsed;
-            ResetEntryTypeForms();
 
 
+
+
+
+            OpenNewEntryDialog(keepEditing: true);
 
             _selectedEntryType = type;
             EntryTypeButtonText.Text = TypeLabel(type);
             EntryTypeButtonText.Foreground = App.GetBrush("AppTextPrimaryBrush");
-            try { ApplyEntryFormLayout(type); }
-            catch (System.Runtime.InteropServices.COMException)
-            {
-
-                ApplyEntryFormLayout(type);
-            }
+            ApplyEntryFormLayoutWithRetry(type);
             if (type == "自定义")
             {
                 CustomNameTextBox.Text = name;
@@ -1895,7 +1960,7 @@ private MenuFlyout BuildContextMenu()
                 {
                     var dtb = CreateCustomInfoTextBox(_customInfoCount);
                     dtb.Text = infoFields[i].value;
-                    CustomInfoDynamicPanel.Children.Add(dtb);
+                    AddChildWithRetry(CustomInfoDynamicPanel, dtb);
                     _customInfoCount++;
                 }
                 UpdateCustomInfoButtonVisibility();
@@ -1913,13 +1978,23 @@ private MenuFlyout BuildContextMenu()
             }
 
             UpdateNewEntryConfirmState();
-            OpenNewEntryDialog(keepEditing: true, skipFormReset: true);
         }
         catch (Exception ex)
         {
             CrashLogger.LogNote("MemoEditForm", ex.Message);
-            App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
 
+
+            NewEntryDialogShowAnimation.Stop();
+            NewEntryDialogHideAnimation.Stop();
+            if (NewEntryDialogOverlay.Visibility == Visibility.Visible)
+            {
+                NewEntryDialogOverlay.Visibility = Visibility.Collapsed;
+                if (_entryDialogVeilShown) DialogDepth.VeilHideImmediate();
+                _entryDialogVeilShown = false;
+            }
+            _editingEntryCard = null!;
+            _targetGroupCard = null!;
+            App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
         }
     }
 
@@ -2315,6 +2390,46 @@ private MenuFlyout BuildContextMenu()
     private const int MaxCustomInfoCount = 5;
     private int _customInfoCount = 1;
 
+
+
+
+
+    private void ApplyEntryFormLayoutWithRetry(string type)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { ApplyEntryFormLayout(type); return; }
+            catch (Exception) when (attempt < 2) { }
+        }
+    }
+
+    private void MoveTotpSectionTo(Panel host)
+    {
+        if (TotpSection.Parent is Panel prev && !ReferenceEquals(prev, host))
+            prev.Children.Remove(TotpSection);
+        Grid.SetRow(TotpSection, 2);
+        for (int attempt = 0; ; attempt++)
+        {
+            if (ReferenceEquals(TotpSection.Parent, host)) return;
+            try { host.Children.Add(TotpSection); return; }
+            catch (Exception) when (attempt < 2) { }
+        }
+    }
+
+    private static void AddChildWithRetry(Panel panel, UIElement child)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                if (panel.Children.Contains(child)) return;
+                panel.Children.Add(child);
+                return;
+            }
+            catch (Exception) when (attempt < 2) { }
+        }
+    }
+
     private void ApplyEntryFormLayout(string type)
     {
         FormField2Label.Text = ""; FormField3Label.Text = ""; FormField4Label.Text = ""; FormField5Label.Text = ""; FormField6Label.Text = ""; FormField7Label.Text = "";
@@ -2391,9 +2506,7 @@ private MenuFlyout BuildContextMenu()
         else if (type == "网站") totpHost = FormField4Section;
         if (totpHost != null)
         {
-            if (TotpSection.Parent is Panel prev && !ReferenceEquals(prev, totpHost)) prev.Children.Remove(TotpSection);
-            Grid.SetRow(TotpSection, 2);
-            if (!ReferenceEquals(TotpSection.Parent, totpHost)) totpHost.Children.Add(TotpSection);
+            MoveTotpSectionTo(totpHost);
             TotpSection.Visibility = Visibility.Visible;
         }
         else
@@ -2802,7 +2915,16 @@ private MenuFlyout BuildContextMenu()
     private void CustomInfoAddButton_Click(object sender, RoutedEventArgs e)
     {
         if (_customInfoCount >= MaxCustomInfoCount) return;
-        var tb = CreateCustomInfoTextBox(_customInfoCount); CustomInfoDynamicPanel.Children.Add(tb); _customInfoCount++; UpdateCustomInfoButtonVisibility();
+        var tb = CreateCustomInfoTextBox(_customInfoCount);
+        try { AddChildWithRetry(CustomInfoDynamicPanel, tb); }
+        catch (Exception ex)
+        {
+
+            CrashLogger.LogNote("MemoCustomInfoAdd", ex.Message);
+            App.ShowToast(App.GetString("Common_Toast_Failed"), ToastTone.Error);
+            return;
+        }
+        _customInfoCount++; UpdateCustomInfoButtonVisibility();
         var ct = new CompositeTransform(); tb.RenderTransform = ct; var sb = new Storyboard(); ct.ScaleX = 0.96; ct.ScaleY = 0.96; tb.Opacity = 0;
         var sx = new DoubleAnimation { To = 1.0, Duration = TimeSpan.FromMilliseconds(250), EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } }; Storyboard.SetTarget(sx, ct); Storyboard.SetTargetProperty(sx, "ScaleX"); sb.Children.Add(sx);
         var sy = new DoubleAnimation { To = 1.0, Duration = TimeSpan.FromMilliseconds(250), EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } }; Storyboard.SetTarget(sy, ct); Storyboard.SetTargetProperty(sy, "ScaleY"); sb.Children.Add(sy);
@@ -3180,7 +3302,7 @@ private MenuFlyout BuildContextMenu()
         App.ShowToast(App.GetString("Common_Toast_Created"));
     }
 
-    public void OpenNewEntryDialog(bool keepEditing = false, bool keepTargetGroup = false, bool skipFormReset = false)
+    public void OpenNewEntryDialog(bool keepEditing = false, bool keepTargetGroup = false)
     {
 
 
@@ -3195,10 +3317,11 @@ private MenuFlyout BuildContextMenu()
         NewEntryDialogTitle.Text = _editingEntryCard != null ? App.GetString("Memo_Entry_EditTitle") : App.GetString("Memo_Entry_NewTitle");
         EntryTypeSection.Visibility = _editingEntryCard != null ? Visibility.Collapsed : Visibility.Visible;
 
-
-        if (!skipFormReset) ResetEntryTypeForms();
+        ResetEntryTypeForms();
+        _entryDialogVeilShown = false;
         NewEntryDialogOverlay.Visibility = Visibility.Visible; DialogUi.RegisterDialogClamp(MemoRoot, _dialogMap, NewEntryDialogOverlay, NewEntryDialog, _dialogWidthFit);
         DialogDepth.VeilShow();
+        _entryDialogVeilShown = true;
         Motion.StaggerReset(NewEntryDialog);
         Motion.StaggerWire(NewEntryDialogShowAnimation, NewEntryDialog);
         NewEntryDialogShowAnimation.Begin();
@@ -3209,6 +3332,7 @@ private MenuFlyout BuildContextMenu()
         NewEntryDialogHideAnimation.Completed -= OnNewEntryDialogHideCompleted;
         NewEntryDialogHideAnimation.Completed += OnNewEntryDialogHideCompleted;
         DialogDepth.VeilHide();
+        _entryDialogVeilShown = false;
         NewEntryDialogHideAnimation.Begin();
     }
 
@@ -3216,6 +3340,7 @@ private MenuFlyout BuildContextMenu()
     {
         NewEntryDialogHideAnimation.Completed -= OnNewEntryDialogHideCompleted;
         NewEntryDialogOverlay.Visibility = Visibility.Collapsed;
+        _entryDialogVeilShown = false;
         _editingEntryCard = null!;
         _targetGroupCard = null!;
     }
@@ -3659,6 +3784,7 @@ private MenuFlyout BuildContextMenu()
         _modelCustomStars.Clear();
         _modelManageFetching = false;
         DialogDepth.VeilClear();
+        _entryDialogVeilShown = false;
         _targetGroupCard = null!;
         _pinnedGroupPriorSlots.Clear();
         _editingEntryCard = null!;

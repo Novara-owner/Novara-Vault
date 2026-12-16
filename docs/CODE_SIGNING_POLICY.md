@@ -12,7 +12,7 @@ That is a deliberate, stated limit rather than an oversight: verify the bytes in
 
 ## What is signed
 
-- **Sigstore (keyless).** From 10.1 on, the release workflow signs the Windows installer and the container image with [Sigstore](https://www.sigstore.dev/) in keyless mode. The installer's signature ships as `signature.bundle` on the release page; the image signature is stored in the registry. Each signature carries a short-lived certificate that pins the repository, workflow file and tag, and is recorded in the public transparency log.
+- **Sigstore (keyless).** The release workflow signs the Windows installer and the container image with [Sigstore](https://www.sigstore.dev/) in keyless mode. The installer's signature ships as `signature.bundle` on the release page; the image signature is stored in the registry. Each signature carries a short-lived certificate that pins the repository, workflow file and tag, and is recorded in the public transparency log.
 - **SHA-256.** Every release ships `SHA256SUMS` for the installer, and `latest.json` carries the same hash for the in-app updater.
 - **SBOM.** Every server release ships an SPDX SBOM generated with Syft.
 - **Authenticode: none.** No release is Authenticode-signed, and earlier releases were not signed retrospectively.
@@ -29,7 +29,7 @@ The project's privacy policy is [PRIVACY.md](../PRIVACY.md) ([简体中文](../P
 
 ## Status
 
-No Authenticode signature is provided now, and 14.0 does not add one. The Windows installer may trigger SmartScreen on first run; use "More info → Run anyway" only after verifying the SHA-256 and, for 10.1 and later, the Sigstore signature. Installers released before 10.1 have no `signature.bundle` and were not signed retrospectively.
+No Authenticode signature is provided. The Windows installer may trigger SmartScreen on first run; use "More info → Run anyway" only after verifying the SHA-256 and the Sigstore signature.
 
 ## Related documents
 

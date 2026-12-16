@@ -10,7 +10,7 @@
 
 | 工具 | 版本 | 用途 |
 |------|------|------|
-| .NET SDK | **10.0.400**（经 `global.json`） | 构建所有 C# 工程——全部工程面向 `net10.0`（桌面工程自 novara11 起离开 `net8.0`） |
+| .NET SDK | **10.0.400**（经 `global.json`） | 构建所有 C# 工程——全部工程面向 `net10.0` |
 | Windows SDK | 10.0.26100.0 | WinUI 3 目标（见下方说明） |
 | Node.js + npm | 任意近期 LTS | 构建 `DiaryEditorJs` 编辑器 bundle |
 | Inno Setup | 6+ | 编译安装脚本（`Installer/setup.iss`） |
@@ -23,15 +23,15 @@
 
 有三类输入被钉死，以保证同一份源码产出同一份字节：
 
-- **SDK** —— `global.json` 以 `rollForward: disable` 精确钉版 .NET SDK，装有更高 feature band 的机器不会静默换用。
-- **依赖** —— 每个工程随仓携带 `packages.lock.json`。按锁文件还原：
+- **SDK**：`global.json` 以 `rollForward: disable` 精确钉版 .NET SDK，装有更高 feature band 的机器不会静默换用。
+- **依赖**：每个工程随仓携带 `packages.lock.json`。按锁文件还原：
 
   ```powershell
   dotnet restore Novara.slnx -p:RestoreLockedMode=true
   ```
 
   工程文件与锁文件不一致时该命令直接失败。只有当你确实有意改动包引用时才用 `--force-evaluate`。不要给 `dotnet publish -r <rid>`（或单文件发布）传锁定模式：那类还原会合法地扩展依赖图，必被拒绝。
-- **构建路径** —— `Directory.Build.props` 在 `Release` 下设置 `PathMap`，把构建机绝对路径映射为 `/_/`，使其不落入二进制。
+- **构建路径**：`Directory.Build.props` 在 `Release` 下设置 `PathMap`，把构建机绝对路径映射为 `/_/`，使其不落入二进制。
 
 打包作业会在同一次运行里发布两趟，并以 SHA-256 逐文件比对两棵树；任何差异都会让构建失败。
 
@@ -86,7 +86,7 @@ dotnet publish NovaraMCP/NovaraMCP.csproj -c Release -r win-x64 --self-contained
 
 同时核验 `Microsoft.Graphics.Canvas.dll` 与 `Microsoft.Graphics.Canvas.Interop.dll` 在发布目录中——模糊特效依赖它们，缺失时静默降级。
 
-随包自带的同步服务端（8.0 起）以「单文件 + 压缩 + 自解压」发布，因此运行它的那台机器无需安装 .NET 运行时：
+随包自带的同步服务端以「单文件 + 压缩 + 自解压」发布，因此运行它的那台机器无需安装 .NET 运行时：
 
 ```powershell
 dotnet publish Novara.Server/Novara.Server.csproj -c Release -r win-x64 --self-contained `
@@ -103,8 +103,8 @@ dotnet publish Novara.Server/Novara.Server.csproj -c Release -r win-x64 --self-c
 - `Novara.exe` + `Novara.pri`（publish 产物不含 pri，需手动补齐）
 - `Host\` 子目录（StickNoteHost 完整自包含包）
 - `NovaraMCP.exe`
-- `snapshot-viewer.html` —— Novara Snapshot 查看器模板，导出流程加载（7.0 起）；它必须引用 `viewer.js` 与 `viewer.css`，导出时二者会被内联
-- `Sync\` 子目录 —— `NovaraSync.exe` 与 `Novara.Web\` 阅读器站点（8.0 起）
+- `snapshot-viewer.html` —— Novara Snapshot 查看器模板，导出流程加载；它必须引用 `viewer.js` 与 `viewer.css`，导出时二者会被内联
+- `Sync\` 子目录 —— `NovaraSync.exe` 与 `Novara.Web\` 阅读器站点
 - `Assets\128.ico`
 
 ## 测试

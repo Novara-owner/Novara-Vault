@@ -16,7 +16,7 @@ This code of conduct applies in all project spaces — issues, pull requests, di
 
 ## Reporting
 
-Report abusive, harassing or otherwise unacceptable behaviour privately to **owner@novara.xin**. Reports are reviewed and handled as promptly as the project allows, and the privacy and safety of the reporter are respected.
+Report abusive, harassing or otherwise unacceptable behaviour privately to **aura@novara.xin**. Reports are reviewed and handled as promptly as the project allows, and the privacy and safety of the reporter are respected.
 
 Maintainers who do not follow or enforce this code of conduct in good faith may face temporary or permanent repercussions as determined by the project's maintainer.
 

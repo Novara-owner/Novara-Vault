@@ -59,7 +59,7 @@ Core design principles:
 - **Optional encryption**: AES-256-GCM with Argon2id (v5) or PBKDF2 (older formats); the whole database is encrypted when the privacy lock is on.
 - **Privacy lock**: optional; lock-screen password + a 30-minute lockout after 5 consecutive failures; supports Windows Hello unlock.
 - **Five languages**: Simplified Chinese / Traditional Chinese / English / 한국어 / 日本語.
-- **Theme**: light / dark / follow system + Paper tier (four paper color schemes, since 9.0).
+- **Theme**: light / dark / follow system + Paper tier (four paper color schemes).
 - **Desktop sticky note**: a standalone `StickNoteHost` process, linked with the main app's "Send to desktop".
 - **MCP interface**: exposes a local MCP service with 16 tools for AI agents to read and write data.
 - **Single-file distribution**: .NET self-contained + Inno Setup installer.
@@ -104,7 +104,7 @@ Novara/
 
 - `Novara.Core` is the "pure logic" layer: Models / CryptoService / ApiProbeService / ApiChatClient / ApiDiagnoseService / RelayProbeService / ProbeDataSetLoader / PasswordService / NovaraStore / McpLogic / CsvImportExportService / Loc / CoreEnv, plus the sealed-store subsystem (`SealService`, `SealIndex`/`SealJournal`, `SealContainer*`/`SealBundle*`). It has no WinUI dependency and can be unit-tested independently.
 - The main project's `Services/` is the "UI-related services": StartupService / StickySync / ContextMenuService / CrashLogger / AutoBackupService / McpService / WindowsHelloService / ToastService / ReminderScheduler / ChunkedRender / HtmlSanitizer / DialogDepth / Motion / GlobalHotkeyService / NetworkActivityService / CountdownBorder / RelayCommand, etc.
-- `Novara.Sync.Server` is the sync server's logic: `TokenAuth` (token hashing, constant-time comparison, failure rate limiting), `SqliteSpaceStore` / `FileSpaceStore` (versioned ciphertext storage) and `RetentionPolicy`. `Novara.Server` is its thin ASP.NET Core host plus the `space` CLI. Both target `net10.0` (since 9.0) and have no WinUI dependency; the desktop side and `Novara.Core` moved to `net10.0` in novara11.
+- `Novara.Sync.Server` is the sync server's logic: `TokenAuth` (token hashing, constant-time comparison, failure rate limiting), `SqliteSpaceStore` / `FileSpaceStore` (versioned ciphertext storage) and `RetentionPolicy`. `Novara.Server` is its thin ASP.NET Core host plus the `space` CLI. Both target `net10.0` and have no WinUI dependency; the desktop side and `Novara.Core` also target `net10.0`.
 - `Pages/` contains eleven pages: BasicMemoPage / FilePathPage / PlanPage / DiaryPage / DiaryEditorPage / SettingsPage / LockScreenPage / SearchPage / TrashPage / ToolsPage / SealPage.
 
 **Core decoupling**:
@@ -130,7 +130,7 @@ All user data lives in `%LocalAppData%\Novara\data.novadb`, internally a fixed J
 | `MemoEntries` | Memo entries | `MemoEntry` |
 | `AppSettings` | App settings | `AppSettings` |
 
-**Hard constraint: cross-partition queries are forbidden** — each page reads and writes only its own partition.
+**Hard constraint: cross-partition queries are forbidden**: each page reads and writes only its own partition.
 
 ### 4.2 File header format
 
@@ -159,7 +159,7 @@ The file header is a fixed 22 bytes:
 
 **EntryField (entry field)**: `Label` / `Value` / `CanCopy` (whether one-click copy is allowed; true for sensitive fields).
 
-**FilePathEntry (file path entry)**: `Id` / `Name` / `Path` / `Note` / `CreatedAt` / `IsStarred` / `IsPinned` / `IsDeleted` / `DeletedAt` / `WorkspaceId`, plus the 14.0 launch fields `LaunchArguments` / `WorkingDirectory` / `AlwaysUseArguments` / `AlwaysAdmin` (older records read them as defaults). (The path page keeps UI-list order; there is no separate `Order` field.)
+**FilePathEntry (file path entry)**: `Id` / `Name` / `Path` / `Note` / `CreatedAt` / `IsStarred` / `IsPinned` / `IsDeleted` / `DeletedAt` / `WorkspaceId`, plus the launch fields `LaunchArguments` / `WorkingDirectory` / `AlwaysUseArguments` / `AlwaysAdmin` (older records read them as defaults). (The path page keeps UI-list order; there is no separate `Order` field.)
 
 **TodoCard (todo)**: `Id` / `Title` / `IconKey` / `MainText` / `SubTexts` / `CheckedStates` / `CreatedAt` / `IsStarred` / `IsPinned` / `IsDeleted` / `DeletedAt` / `Order` / `ReminderAt` / `ReminderSetAt` / `WorkspaceId`.
 
@@ -185,8 +185,8 @@ The file header is a fixed 22 bytes:
 ### 5.1 Encryption algorithm
 
 - **Encryption**: AES-256-GCM (v2 header structure; parameters are implied by the version byte). 12-byte nonce + 16-byte tag; authentication relies on the GCM tag, the MD5 field is zeroed and not verified.
-- **Key derivation**: **Argon2id** since v5 (m=64 MiB, t=3, p=1; the parameters live in the header, so tuning no longer needs a new version byte). Older formats keep PBKDF2-SHA256 — **3,000,000 iterations** since format v3 (5.3+; ≈340 ms unlock on the reference machine). v2/v3 databases are offered a one-time upgrade to v5 after unlock; refusal is remembered and the manual entry stays in Settings.
-- **Legacy compatibility**: 2.0 legacy data used AES-CBC (v1); after unlock it is automatically migrated to v2 GCM.
+- **Key derivation**: **Argon2id** (m=64 MiB, t=3, p=1; the parameters live in the header, so tuning does not need a new version byte). Older formats use PBKDF2-SHA256 — **3,000,000 iterations** (≈340 ms unlock on the reference machine). Databases on an older format are offered a one-time upgrade to v5 after unlock; refusal is remembered and the manual entry stays in Settings.
+- **Legacy compatibility**: legacy AES-CBC data (v1) is automatically migrated to v2 GCM after unlock.
 
 ### 5.2 Version matrix
 
@@ -194,13 +194,13 @@ The file header is a fixed 22 bytes:
 |------|------|
 | v1 plaintext | always v1 (2.0 compatible), no encryption |
 | v1 CBC | 2.0 legacy encryption; a one-time migration confirmation pops up after unlock → upgrade to v2 |
-| v2 GCM | GCM with 100,000-iteration PBKDF2 (3.0–5.2 format) |
+| v2 GCM | GCM with 100,000-iteration PBKDF2 (legacy format) |
 | v3 GCM | GCM with 3,000,000-iteration PBKDF2 |
-| v5 | Self-describing 63-byte header: Argon2id (m=64 MiB, t=3, p=1) or PBKDF2, SHA-256 integrity precheck, AAD over the header — the current scheme since 11.0; **not readable by 10.3.0 and earlier** |
+| v5 | Self-describing 63-byte header: Argon2id (m=64 MiB, t=3, p=1) or PBKDF2, SHA-256 integrity precheck, AAD over the header — the current scheme; **not readable by older releases that predate v5** |
 
 ### 5.3 Password hash stored separately
 
-The password hash is stored in a separate plaintext small file `security.dat` (dual salt: hash salt + derivation salt), **not encrypted along with the database** — because there is no readable key during the lock-screen phase. The hash format is versioned: V1 = salted SHA-256 (legacy files keep working), V2 = PBKDF2-SHA256 with 3,000,000 iterations (new files; legacy files upgrade silently after the first successful verification).
+The password hash is stored in a separate plaintext small file `security.dat` (dual salt: hash salt + derivation salt), **not encrypted along with the database**: because there is no readable key during the lock-screen phase. The hash format is versioned: V1 = salted SHA-256 (legacy files keep working), V2 = PBKDF2-SHA256 with 3,000,000 iterations (new files; legacy files upgrade silently after the first successful verification).
 
 ### 5.4 Password-change transaction
 
@@ -232,7 +232,7 @@ Read encryption flag
 **Core logic**:
 
 - **Password submit**: Enter / unlock button → `VerifyAsync` → `LoadWithPassword`.
-- **Submit**: the password is submitted with Enter or the unlock button, full stop. The 13.x auto-probe (typing alone triggered a debounced PBKDF2 attempt that never counted toward the lockout) was removed in 14.0; every explicit submit counts, and the 30-minute lockout budget is enforced uniformly.
+- **Submit**: the password is submitted with Enter or the unlock button, full stop. Typing alone never triggers an unlock attempt; every explicit submit counts, and the 30-minute lockout budget is enforced uniformly.
 - **Error feedback**: wrong → red flash + shake (`ShakeAndFlashAsync`); on success the content flies out (`PlayExitAnimation`: title moves left -240, input box moves right +240, Windows Hello text moves left, "forgot password" moves down).
 - **5-attempt lockout**: 5 consecutive failures → red countdown breathing (30 minutes, persisted in `lockout.dat`, restored across restarts).
 - **Clear password on window blur** (anti-shoulder-surfing, rule G13).
@@ -270,7 +270,7 @@ The welcome page is a full-screen overlay shown on first launch (or when "show w
 
 Clicking anywhere on the welcome page shatters the brand mark into **100,072 real-colour grains** (each grain is a sampled logo pixel; sampling is 389×389 over the 1024² source, alpha ≥ 120). Burst takes the logo's live rectangle and the click point, gives every grain a radial outward velocity (300–940 DIP/s plus a click-direction bias), applies light gravity (210) and drag (1.25/s), and fades the tail over the last 0.7 s of a 1.4 s life. The engine warms during the welcome page (pixels, surface and a first render), culls grains once they leave the window by 160 DIP, and reports frame pacing to `perf.log`. The 620 ms swap shows the main content underneath; the carousel appears only after the sand finishes, via a low-priority dispatcher callback. If the sand engine is unavailable, the melt path (`PaintMeltBlob` / `SpreadBlob`) is the fallback; with animations off, a linear 400 ms fade is the final fallback.
 
-### 7.2 First-launch guide (full-screen eight pages + ink-drop finale, since 9.3; Novara Space page since 13.0)
+### 7.2 First-launch guide (full-screen eight pages + ink-drop finale, including the Novara Space page)
 
 - **Trigger**: shown full-screen on first launch while `HasCompletedCarousel = false`; finishing or "skip" sets the flag and it never shows again.
 - **Eight pages**: entry (everything starts in the right-click menu) → the four tabs (memo / paths / plan / records introductions) → quick invocation (edge handle + the search / capture / lock hotkeys) → privacy lock & Windows Hello → **Novara Space** (seal, time capsules, and what stays outside) → the MCP interface → interconnect (snapshot & sync) → finale ("Get started"). "Skip" jumps to the last page, not out of the guide.
@@ -320,7 +320,7 @@ Tab 1, manages memo groups and entries.
 ### 8.4 Interaction rules
 
 - Dialog open: click the transparent scrim to close; clicks inside the dialog do not close it.
-- API Key card: the second line shows the URL; the card carries a "Detect" button (three-tier connectivity check with history) and, since 14.0, a model-management button (official models fetched on demand, one read-only tier and two single-select tiers, stars instead of delete, custom IDs kept as an escape hatch).
+- API Key card: the second line shows the URL; the card carries a "Detect" button (three-tier connectivity check with history) and a model-management button (official models fetched on demand, one read-only tier and two single-select tiers, stars instead of delete, custom IDs kept as an escape hatch).
 - Move in / out: `MenuFlyoutSubItem` second-level submenu (group icon + ungrouped).
 - Drag sorting: ghost copy follows the pointer, the real card stays put (stable version, see 10.5).
 - New entry placement: after pinned cards, before the ungrouped card (inserted at the front within the group).
@@ -426,7 +426,7 @@ Tab 4 ("Records"), hosting "HTML rich-text diary" + "Markdown document" dual for
 
 **MD toolbar** (17 buttons: 16 commands + collapse): undo / redo / bold / italic / strikethrough / inline code / heading (a single button with a popup selector, H1–H4) / bullet list / ordered list / quote / link / image / code block / divider / table / clear formatting / collapse.
 
-**MD view tri-state (Write / Split / Preview, since 10.0; layout reworked in 10.2)**: a `MdViewMode` enum with `SetMdView` as the single state-machine entry (button on/off, JS dispatch, toolbar linkage, document-switch reset all centralized — no scattered branches). Entry = clicking the preview button opens an **even split**; "light-off" semantics: in split, clicking the code button turns its light off and enters pure preview, clicking the preview button enters pure code; in a pure state, clicking the dark button returns to split. A full-height divider drags **continuously from 0% to 100%** (CSS grid `--split` variable + 6px divider); dragging to either end returns to the pure state (decided by a pure C# function). **Split layout (reworked in 10.2)**: a single-row, three-column grid (`minmax(0,1fr)` row); **the title lives at the top of the source column and scrolls away with the source** (the preview column shows no title); the horizontal rule between them is removed (kept in write mode); the scrolling area spans the full window height; `#md-split-col` is the source column's scrolling container (title + sep + textarea, hidden scrollbar, an 80px tail), the textarea does not scroll itself (`overflow:hidden`, its height is set to content height by `autoResize`'s split branch), and the preview column carries the same 80px tail — the end of the document is never hidden behind the floating toolbar; **the title is editable in split view** (edits refresh the column's scroll range via `autoResize`). **Line-level following** (purely in the template layer, textarea is the single data source): blocks split on blank lines each carry their starting line number; a hidden mirror div measures per-line heights; the alignment formula pins the same line of both columns to the same horizontal line (the source side's conversion carries the title-block height constant `titleH`), the edited line stays put inside the viewport band, and the view scrolls back smoothly only when it is outside; edits re-render on a 150ms debounce anchored at the edited block; the collapse-restore cycle of `autoResize` saves and restores the column's scroll position (no jumping to the bottom on input). Toolbar buttons and undo/redo edit the source through `setRangeText`/`execCommand` (which never fire the input event); a single `syncAfterEdit()` immediately refreshes the height, the mirror and the preview. The left column hides its scrollbar, the right column keeps the brand scrollbar, and long lines / tables wrap to the column width. The HTML rich-text editor is untouched.
+**MD view tri-state (Write / Split / Preview)**: a `MdViewMode` enum with `SetMdView` as the single state-machine entry (button on/off, JS dispatch, toolbar linkage, document-switch reset all centralized — no scattered branches). Entry = clicking the preview button opens an **even split**; "light-off" semantics: in split, clicking the code button turns its light off and enters pure preview, clicking the preview button enters pure code; in a pure state, clicking the dark button returns to split. A full-height divider drags **continuously from 0% to 100%** (CSS grid `--split` variable + 6px divider); dragging to either end returns to the pure state (decided by a pure C# function). **Split layout**: a single-row, three-column grid (`minmax(0,1fr)` row); **the title lives at the top of the source column and scrolls away with the source** (the preview column shows no title); the horizontal rule between them is removed (kept in write mode); the scrolling area spans the full window height; `#md-split-col` is the source column's scrolling container (title + sep + textarea, hidden scrollbar, an 80px tail), the textarea does not scroll itself (`overflow:hidden`, its height is set to content height by `autoResize`'s split branch), and the preview column carries the same 80px tail — the end of the document is never hidden behind the floating toolbar; **the title is editable in split view** (edits refresh the column's scroll range via `autoResize`). **Line-level following** (purely in the template layer, textarea is the single data source): blocks split on blank lines each carry their starting line number; a hidden mirror div measures per-line heights; the alignment formula pins the same line of both columns to the same horizontal line (the source side's conversion carries the title-block height constant `titleH`), the edited line stays put inside the viewport band, and the view scrolls back smoothly only when it is outside; edits re-render on a 150ms debounce anchored at the edited block; the collapse-restore cycle of `autoResize` saves and restores the column's scroll position (no jumping to the bottom on input). Toolbar buttons and undo/redo edit the source through `setRangeText`/`execCommand` (which never fire the input event); a single `syncAfterEdit()` immediately refreshes the height, the mirror and the preview. The left column hides its scrollbar, the right column keeps the brand scrollbar, and long lines / tables wrap to the column width. The HTML rich-text editor is untouched.
 
 **Security**:
 
@@ -556,7 +556,7 @@ stickies.json (data directory, avoids data.novadb's exclusive lock):
 
 ### 15.3 Sticky note interaction
 
-- Whole-card drag + 8px edge resize (pure XAML pointer events + `SetWindowPos`, **system drag loop disabled** — the compositor swallows messages).
+- Whole-card drag + 8px edge resize (pure XAML pointer events + `SetWindowPos`, **system drag loop disabled**: the compositor swallows messages).
 - Lock & pin (TOPMOST, SetWindowPos refresh reinforcement in Activated).
 - Pure color-block, borderless (`WM_NCCALCSIZE` full-bleed kills the client-area white band + DWM system corner rounding + DWM border color NONE); invisible in Alt+Tab (`TOOLWINDOW`).
 - Theme / language follow: `stickies.json.theme/language` snapshot + watcher; the Host never restarts due to a theme change; **card color and size persist** (`stickies.json` `Color` / `W` / `H`, main-program and Host model copies locked in step).
@@ -616,23 +616,23 @@ Title + collapse / audit log / configure / master switch buttons + the authoriza
 
 ## 17. Connectivity Era (Snapshot, Sync, Self-Hosting)
 
-The connected era spans three versions: Novara Snapshot (7.0) → cross-device sync (8.0) → self-hosting productization (9.0). The connected-era contract is the single source for keys, envelope, and field whitelist.
+The connected era covers Novara Snapshot, cross-device sync, and self-hosting productization. The connected-era contract is the single source for keys, envelope, and field whitelist.
 
-### 17.1 Novara Snapshot (7.0)
+### 17.1 Novara Snapshot
 - Exports selected sections as one self-contained, always-encrypted HTML viewer, readable on any device.
 - Container = `.novaenc` v4 (44-byte self-describing header as AES-GCM additional data, PBKDF2-SHA256 3,000,000 iterations, gzip payload) — the same versioned contract as encrypted backups.
 - Every export requires a password (the privacy-lock password or an independent one) and always produces the encrypted container, whether or not the local vault is encrypted.
 - Sources: `SnapshotViewer/` — `index.html` template plus `viewer.js` / `viewer.css` single sources, inlined back into one self-contained file on export; stable `decryptSnapshot` / `render` contract; TOTP computed locally in the browser.
 
-### 17.2 Cross-Device Sync (8.0)
+### 17.2 Cross-Device Sync
 - Engine (`Novara.Core/Services/Sync*.cs`): `SyncEngine` (one-round orchestration), `SyncPlanner` (pure decision: NoOp / Push / Pull / Conflict / WaitUnlocked / RestorePending / RollbackRejected), `SyncApiClient`, `SyncPayloadApplier` (applies remote payloads through the published `ImportBackup` path, machine-local settings retained), `SyncStateStore`.
 - Server: `Novara.Sync.Server` (logic: `SqliteSpaceStore` / `FileSpaceStore`, `TokenAuth`, `RetentionPolicy`) + `Novara.Server` (host, `AssemblyName=NovaraSync`; REST endpoints and the `space` CLI). Ciphertext-only by contract: `If-Match` optimistic concurrency, superseded versions kept as conflict copies, no decryption ever.
 - Web reader/editor: `Novara.Web/` hosted at `/web`; token and passphrase live in memory only, zero persistence.
 - PC wiring: `Services/SyncService.cs` (session, timers, pairing) + device center + local sync audit (`SyncAuditLog`).
 
-### 17.3 Self-Hosting and Update Check (9.0)
+### 17.3 Self-Hosting and Update Check
 - Official Docker image (multi-stage, non-root, `/data` volume, HEALTHCHECK) with `deploy/compose/` and a parameterized `deploy/Caddyfile` for automatic HTTPS.
-- Server projects target **net10.0**; the desktop side and `Novara.Core` moved to net10.0 in novara11 (`Novara.Core` is the only shared layer).
+- Server projects target **net10.0**; the desktop side and `Novara.Core` also target net10.0 (`Novara.Core` is the only shared layer).
 - Ops CLI: `NovaraSync space create|list|show|delete|rotate-secret` (`--json` supported, exit codes 0 / 1 / 2).
 - In-app update check: manual check plus an optional automatic check (off by default; at most once per 6 hours while the app is running). It fetches the static `latest.json` manifest from novara.xin, verifies the ECDSA signature over the manifest, and checks the SHA-256 before anything is installed.
 
@@ -645,10 +645,10 @@ The connected era spans three versions: Novara Snapshot (7.0) → cross-device s
 
 ### 18.1 Theme
 
-- Theme tiers: **follow system / dark / light**, plus the **Paper tier (since 9.0)** with four paper color schemes — **Cream / Almond / Kraft / Newsprint**; fresh installs default to Almond.
+- Theme tiers: **follow system / dark / light**, plus the **Paper tier** with four paper color schemes — **Cream / Almond / Kraft / Newsprint**; fresh installs default to Almond.
 - Paper implementation: locks the light layout and rewrites the Paper palette into the in-memory Light theme dictionary at startup (`Themes/PaperTheme.cs`, `App.xaml` untouched). The stored literal is the Chinese string 类纸 · 〈款名〉 (inside the existing Chinese-literal storage family); a version that reads an unknown literal falls back safely to follow-system. A plaintext `paper.dat` hint carries paper colors to the pre-unlock lock screen. The implementation scales to N schemes (palette = data).
 - All switching goes through a "store + restart" loop (**no runtime hot-swap**).
-- `AnimationsEnabled` (animation toggle) and `EdgeMenuSide` (edge-menu side) are 9.0 machine-local preference fields — never in the sync whitelist; the animation toggle follows a "confirm dialog + save + restart" loop.
+- `AnimationsEnabled` (animation toggle) and `EdgeMenuSide` (edge-menu side) are machine-local preference fields — never in the sync whitelist; the animation toggle follows a "confirm dialog + save + restart" loop.
 - Dynamic color must go through `App.GetBrush(key)` (manually selects a dictionary by program theme); direct indexing of `Application.Current.Resources` is forbidden; caching Brush references is forbidden.
 - Unified brand color `#7276FF` (`AppPrimaryButtonBrush` / `AppAccentBrush` / `AppDialogBorderBrush` same value in the three theme dictionaries).
 - Three-tier button system: primary action blue (`#7276FF` → hover `#8C93FF` → pressed `#5855FF`), secondary outline, destructive red (`#CCFF4545` → `#FFFF4545` → `#CC3A3A`).
@@ -750,7 +750,7 @@ Memo-page API Key entries expose a three-tier detection system via the card's "D
 ### Novara.Core (pure logic)
 
 - **NovaraStore**: `Load` / `LoadWithPassword` / `SaveAsync` (SemaphoreSlim serialization + snapshot merge + 300ms debounce) / `SaveSync` / `EnableEncryption` / `DisableEncryption` / `Reencrypt` (rollback on failure) / `ExportBackup` (always plaintext + soft-delete filter) / `ImportBackup` (validate + rollback + normalize + Id dedup) / `ResetDatabase`; writes use tmp+Move atomic replacement + Flush(true).
-- **CryptoService**: `Encrypt` (v1 CBC) / `Decrypt` + `EncryptGcm` / `DecryptGcm` (v2/v3 GCM), plus the v5 self-describing header (Argon2id or PBKDF2, SHA-256 integrity precheck, AAD over the header); PBKDF2-SHA256 3,000,000 iterations since format v3. Also `ExportBackup` (plaintext), `ExportBackupEncrypted` (`.novaenc` v4 container), and GZip decompression-bomb protection.
+- **CryptoService**: `Encrypt` (v1 CBC) / `Decrypt` + `EncryptGcm` / `DecryptGcm` (v2/v3 GCM), plus the v5 self-describing header (Argon2id or PBKDF2, SHA-256 integrity precheck, AAD over the header); PBKDF2-SHA256 3,000,000 iterations. Also `ExportBackup` (plaintext), `ExportBackupEncrypted` (`.novaenc` v4 container), and GZip decompression-bomb protection.
 - **PasswordService**: `security.dat` dual salt + versioned password hash (V1 salted SHA256 → V2 PBKDF2-SHA256 3M) with constant-time comparison; `lockout.dat` (FailCount/Until/Enabled); `SetBaseDir` path injection.
 - **ApiProbeService**: tier 1 — vendor identification + protocol matrix + error classification + redaction (see 21).
 - **ApiChatClient**: shared chat client (OpenAI/Anthropic/Gemini protocols + streaming + usage/TTFT + chat-endpoint derivation).
@@ -775,7 +775,7 @@ Memo-page API Key entries expose a three-tier detection system via the card's "D
 - **ReminderScheduler**: schtasks one-shot task registration.
 - **ChunkedRender**: chunked rendering helper (DispatcherQueue low-priority per-frame).
 - **HtmlSanitizer**: XSS whitelist sanitizer (extracted from DiaryEditorPage, reused by HTML export / MCP format=html).
-- **Motion**: token-based animation layer (6.0) — durations, easing factories, dialog show/hide transform channels, stagger wiring; every animation in the app draws from here.
+- **Motion**: token-based animation layer — durations, easing factories, dialog show/hide transform channels, stagger wiring; every animation in the app draws from here.
 - **DialogDepth**: dialog infrastructure — ThemeShadow attach, veil (fullscreen scrim) show/hide, optional blur/tint depth treatment for overlays.
 - **GlobalHotkeyService**: global hotkeys — Quick Capture (Ctrl+Shift+N) and Lock Now (Ctrl+Shift+L).
 - **NetworkActivityService**: local-only network trail; "Begin/End" sessions around user-triggered API calls drive the title-bar indicator.
@@ -899,23 +899,24 @@ The project follows the [Microsoft C# coding conventions](https://learn.microsof
 | 6.0 | 2026-09-06 | Motion design system, Workspaces, Quick Capture, network activity indicator, welcome tour; five full verification rounds (~250 fixes) and MCP security hardening |
 | 6.1 | 2026-09-06 | Fix: new empty memo groups no longer disappear under the no-filter view; explicit toast while a workspace is active |
 | 6.2 | 2026-09-07 | Small-window dialog adaptation across all pages; full-page scrolling note dialog; infinite icon-ring pickers; editor body placeholder; region-based memo pinning with ownership-change mark stripping; incremental verification round (4 fixes) |
-| 7.0 | 2026-09-10 | **The connected era begins** — Novara Snapshot: encrypted self-contained HTML viewer export (`.novaenc` v4 container), read-only browser viewer with local TOTP, light/dark theme, mandatory encryption gate, deployment guide (novara.xin) |
-| 8.0 | 2026-09-19 | **Cross-device sync** — end-to-end encrypted sync through a self-hosted server bundled with the installer (versioned ciphertext storage, token auth, device registration and revocation); web reader with limited editing and re-encrypted upload; library-level conflict handling that keeps the overwritten version; device center and local sync audit; multi-round pre-release verification of the whole codebase |
-| 9.0 | 2026-09-28 | **One-command self-hosting** — official Docker image, compose + Caddy automatic HTTPS, ops CLI (space list/show/delete/rotate-secret), server runtime upgraded to .NET 10, desktop sticky-note redesign, in-app update check; two-round pre-release verification |
+| 7.0 | 2026-09-10 | **The connected era begins**: Novara Snapshot: encrypted self-contained HTML viewer export (`.novaenc` v4 container), read-only browser viewer with local TOTP, light/dark theme, mandatory encryption gate, deployment guide (novara.xin) |
+| 8.0 | 2026-09-19 | **Cross-device sync**: end-to-end encrypted sync through a self-hosted server bundled with the installer (versioned ciphertext storage, token auth, device registration and revocation); web reader with limited editing and re-encrypted upload; library-level conflict handling that keeps the overwritten version; device center and local sync audit; multi-round pre-release verification of the whole codebase |
+| 9.0 | 2026-09-28 | **One-command self-hosting**: official Docker image, compose + Caddy automatic HTTPS, ops CLI (space list/show/delete/rotate-secret), server runtime upgraded to .NET 10, desktop sticky-note redesign, in-app update check; two-round pre-release verification |
 | 9.1 | 2026-09-29 | Hotfix — TOTP row freeze root-caused to the WinUI 3 managed-wrapper GC pitfall (registry back to strong references), smoother TOTP progress bar, drag-drop smoothness, cooldown confirm-key first-frame flash, settings-page brand-color states |
 | 9.2 | 2026-09-30 | Hotfix — reminders fire with the app closed (Task Scheduler COM, locale-independent start boundary, battery gate off, explicit per-user task SD), reminder border gradient reworked (brand-blue to dark red, per-second), urgent reminders rise below pinned, breathing border on the due dialog, danger-red single source with per-palette softening on paper themes, update-button reminder dot |
 | 9.3 | 2026-10-07 | Hotfix — first-run wizard rebuilt as a full-screen seven-page tour (ink-drop finale; the welcome screen dissolves from the clicked point), diary/document editor failure diagnostics (cause classification, copyable detail, retry, runtime link, logging) so a missing or damaged WebView2 runtime no longer fails silently, editor initialization hardened (cached environment object plus a re-entrancy guard, ending the "already initialized with a different CoreWebView2Environment" error), wizard mixed-language fix on non-Chinese systems |
 | 9.4 | 2026-10-08 | Performance and hardening — PBKDF2 key-derivation cache (encrypted-library saves drop from ~330 ms to sub-millisecond), three low-end-machine hot paths removed (registry reads per card, per-second brush rebuilds, password operations off the UI thread), password dialogs locked while in flight, reminder border kept across drags, self-hosted server write-fence against cross-process delete races plus CLI fixes (dash-leading space ids, exit-code contract, unknown-command rejection), compose default tag back to latest |
-| 10.0 | 2026-10-08 | **Trusted foundation** — Markdown split preview with line-level following; releases signed keyless with Sigstore (container image and installer); reproducible builds (exact SDK pin, NuGet lock files restored in locked mode, Release path mapping, a two-publish byte comparison in CI); public bilingual threat model; code signing policy; dependency, licence and coverage gates in CI |
+| 10.0 | 2026-10-08 | **Trusted foundation**: Markdown split preview with line-level following; releases signed keyless with Sigstore (container image and installer); reproducible builds (exact SDK pin, NuGet lock files restored in locked mode, Release path mapping, a two-publish byte comparison in CI); public bilingual threat model; code signing policy; dependency, licence and coverage gates in CI |
 | 10.1 | 2026-10-09 | Hotfix — pickers in elevated instances fixed for good (all file/folder/save dialogs moved to native Win32 dialogs); the invalid-path Open button always responds with an explanation; the plan-page reminder border thickness now gradients continuously with its color (1→3px); semantic toasts (errors show a danger-red cross via the AppDanger dual-track, successes keep the brand-blue check, ~50 call sites marked); keyless Sigstore signatures ship (signature.bundle attached to the release) |
 | 10.2 | 2026-10-10 | Polish — Markdown split view reworked (title moved into the source column scrolling with it, horizontal rule removed, full-height scrolling area, an 80px tail in both columns, the title editable in split view, line-level following with a titleH constant offset); toolbar buttons and undo/redo now refresh the preview instantly (setRangeText/execCommand never fire the input event, unified syncAfterEdit); typing in split view no longer jumps to the bottom (autoResize saves/restores the column scroll position) |
 | 10.3 | 2026-10-11 | Fix — native save dialogs append the selected file type's default extension, with a final guard before writing, restoring extensions across all 12 export/backup paths (a 10.1–10.2 regression; files exported by those versions are intact and only need the extension added by hand) |
-| novara11 (11.0) | 2026-10-19 | **Hardened** — desktop on .NET 10; v5 database container (Argon2id + self-describing parameters + unlock-free SHA-256 precheck); partition-level incremental sync uploads; ECDSA-signed update manifests (fail-closed); snapshot integrity manifests with GFS-tiered retention; optional in-app auto update check (off by default); 96 dialogs converged on 5 adaptive width tiers; the deep-probe flow split into two dialogs; some 470 defects fixed in multiple codebase-wide review passes |
-| novara11.R1 (11.1) | 2026-10-22 | **Editor hotfix** — HTML image insertion restored (correct `IShellItemArray` + multi-select), multiple images insert in one go, image selection clears on outside/title/Esc, toolbar commands keep focus in the editor; no data, runtime or protocol changes |
-| novara12 (12.0) | 2026-10-28 | **Interaction rework ("mind and hand in concert")** — card folding capsules on the memo and plan pages (a 750 ms long-press separates title clicks from drags); display modes with follow memory, where manual folds persist across restarts and roam via encrypted sync as optional fields; live file/folder property lines on the path page (stall watchdog, three workers, hover details, open-file button); on-card API detection button; persistent "n todos · m done" progress on every todo card; press-continuity motion overhaul; plan-page drag computed from a layout cache |
-| novara13 (13.0) | 2026-11-20 | **Novara Space and time capsules** — a separate password-protected encrypted store under `%LocalAppData%\Novara\seal` (own Argon2id-wrapped key, AES-256-GCM containers, independent lockout, local-only; excluded from search, sync, MCP, snapshots and the recycle bin); time capsules from one minute to forty years with rollback detection; `.novabundle` export/import; 16 MCP tools (`restore_item`, `get_auth_status`); eight-page first-run guide; welcome sand-shatter with 100,072 particles; reliability pass across backups, sync, the space and the web reader |
-| novara14 (14.0) | 2026-12-08 | **The launcher update ("no tool too small to perfect")** — the file page becomes a program and script launcher (single launch button, gold divider for runnable types, launch config: arguments / working directory / always-admin, right-click run variants, error-classified toasts); API key tools reworked (model ID retired from the form, on-demand official model list with read-only and single-select tiers, stars instead of delete, custom IDs kept); probe dataset v3 with numeric expected values and user-dataset precedence; the lock screen's 13.x auto-probe removed (Enter-only submit, uniform 30-minute lockout); the installer kills all four processes right before file copy |
+| novara11 (11.0) | 2026-10-19 | **Hardened**: desktop on .NET 10; v5 database container (Argon2id + self-describing parameters + unlock-free SHA-256 precheck); partition-level incremental sync uploads; ECDSA-signed update manifests (fail-closed); snapshot integrity manifests with GFS-tiered retention; optional in-app auto update check (off by default); 96 dialogs converged on 5 adaptive width tiers; the deep-probe flow split into two dialogs; some 470 defects fixed in multiple codebase-wide review passes |
+| novara11.R1 (11.1) | 2026-10-22 | **Editor hotfix**: HTML image insertion restored (correct `IShellItemArray` + multi-select), multiple images insert in one go, image selection clears on outside/title/Esc, toolbar commands keep focus in the editor; no data, runtime or protocol changes |
+| novara12 (12.0) | 2026-10-28 | **Interaction rework ("mind and hand in concert")**: card folding capsules on the memo and plan pages (a 750 ms long-press separates title clicks from drags); display modes with follow memory, where manual folds persist across restarts and roam via encrypted sync as optional fields; live file/folder property lines on the path page (stall watchdog, three workers, hover details, open-file button); on-card API detection button; persistent "n todos · m done" progress on every todo card; press-continuity motion overhaul; plan-page drag computed from a layout cache |
+| novara13 (13.0) | 2026-11-20 | **Novara Space and time capsules**: a separate password-protected encrypted store under `%LocalAppData%\Novara\seal` (own Argon2id-wrapped key, AES-256-GCM containers, independent lockout, local-only; excluded from search, sync, MCP, snapshots and the recycle bin); time capsules from one minute to forty years with rollback detection; `.novabundle` export/import; 16 MCP tools (`restore_item`, `get_auth_status`); eight-page first-run guide; welcome sand-shatter with 100,072 particles; reliability pass across backups, sync, the space and the web reader |
+| novara14 (14.0) | 2026-12-08 | **The launcher update ("no tool too small to perfect")**: the file page becomes a program and script launcher (single launch button, gold divider for runnable types, launch config: arguments / working directory / always-admin, right-click run variants, error-classified toasts); API key tools reworked (model ID retired from the form, on-demand official model list with read-only and single-select tiers, stars instead of delete, custom IDs kept); probe dataset v3 with numeric expected values and user-dataset precedence; the lock screen's 13.x auto-probe removed (Enter-only submit, uniform 30-minute lockout); the installer kills all four processes right before file copy |
+| novara14.R1 (14.1) | 2026-12-16 | **Stability and privacy update**: memo edit reliability (dialog opens before dynamic layout, retries, no half-filled form); MCP write rollback and single data-thread consistency, current-user pipe, connection cap, audit fsync, key-cache fingerprint; remote diary image privacy (blocked by default, guarded image-only loader, chunked display); PowerShell launch for `.ps1`; privacy-lock welcome copy and contact email |
 
 ---
 
-> Novara is designed around "local-first, simple, and private". All data belongs to the user and never leaves the machine — and since 7.0, whatever does leave (snapshots, and since 8.0 cross-device sync) is encrypted end-to-end, with servers handling ciphertext only.
+> Novara is designed around "local-first, simple, and private". All data belongs to the user and never leaves the machine — and whatever does leave (snapshots, and cross-device sync) is encrypted end-to-end, with servers handling ciphertext only.

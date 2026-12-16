@@ -12,7 +12,7 @@
 
 ## 签的是什么
 
-- **Sigstore（无密钥）。** 自 10.1 起，发布工作流以 [Sigstore](https://www.sigstore.dev/) 的无密钥方式对 Windows 安装包与容器镜像签名。安装包的签名以 `signature.bundle` 随 Release 下发；镜像签名存放在镜像仓库。每份签名都附带一张短期证书，把仓库、工作流文件与 tag 钉死，并记入公开的透明度日志。
+- **Sigstore（无密钥）。** 发布工作流以 [Sigstore](https://www.sigstore.dev/) 的无密钥方式对 Windows 安装包与容器镜像签名。安装包的签名以 `signature.bundle` 随 Release 下发；镜像签名存放在镜像仓库。每份签名都附带一张短期证书，把仓库、工作流文件与 tag 钉死，并记入公开的透明度日志。
 - **SHA-256。** 每个版本随附安装包的 `SHA256SUMS`；`latest.json` 携带同一哈希，供应用内更新器使用。
 - **SBOM。** 每个服务端版本随附 Syft 生成的 SPDX SBOM。
 - **Authenticode：没有。** 没有任何版本使用 Authenticode 签名，历史版本也没有追溯补签。
@@ -29,7 +29,7 @@ Novara 由单一 GitHub 账号（[@Novara-owner](https://github.com/Novara-owner
 
 ## 状态
 
-现在不提供 Authenticode 签名，14.0 也不会添加。Windows 安装包首次运行时可能触发 SmartScreen；请先完成 SHA-256 校验，10.1 及以后版本再完成 Sigstore 签名校验，然后才选择「更多信息 → 仍要运行」。10.1 之前的安装包没有 `signature.bundle`，也未做追溯补签。
+不提供 Authenticode 签名。Windows 安装包首次运行时可能触发 SmartScreen；请先完成 SHA-256 校验与 Sigstore 签名校验，然后才选择「更多信息 → 仍要运行」。
 
 ## 相关文档
 

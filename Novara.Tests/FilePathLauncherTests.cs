@@ -10,6 +10,12 @@ public class FilePathLauncherTests
 {
     private const string ExePath = @"C:\apps\tool.exe";
     private const string ShortcutPath = @"C:\apps\tool.lnk";
+    private const string Ps1Path = @"C:\apps\script.ps1";
+
+
+    private static string ExpectedPowerShellPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32",
+        "WindowsPowerShell", "v1.0", "powershell.exe");
 
     private static FilePathEntry Entry(string path, string launchArguments = "",
         string workingDirectory = "", bool alwaysAdmin = false, bool alwaysUseArguments = false)
@@ -90,6 +96,82 @@ public class FilePathLauncherTests
         Assert.Equal("", info.Arguments);
         Assert.Equal("", info.WorkingDirectory);
         Assert.Equal("", info.Verb);
+    }
+
+    [Fact]
+    public void PowerShellScript_Launch_UsesPowerShellFileInvocation()
+    {
+        var entry = Entry(Ps1Path);
+        var info = FilePathLauncher.BuildStartInfo(entry, Plan(entry, FilePathLaunchAction.Launch));
+
+
+        Assert.Equal(ExpectedPowerShellPath, info.FileName, ignoreCase: true);
+        Assert.True(info.UseShellExecute);
+        Assert.Equal("-NoProfile -ExecutionPolicy Bypass -File \"C:\\apps\\script.ps1\"", info.Arguments);
+        Assert.Equal(@"C:\apps", info.WorkingDirectory);
+        Assert.Equal("", info.Verb);
+    }
+
+    [Fact]
+    public void PowerShellScript_PathWithSpaces_IsQuoted()
+    {
+        var entry = Entry(@"C:\my apps\my script.ps1");
+        var info = FilePathLauncher.BuildStartInfo(entry, Plan(entry, FilePathLaunchAction.Launch));
+
+        Assert.Equal("-NoProfile -ExecutionPolicy Bypass -File \"C:\\my apps\\my script.ps1\"", info.Arguments);
+        Assert.Equal(@"C:\my apps", info.WorkingDirectory);
+    }
+
+    [Fact]
+    public void PowerShellScript_WithArgumentsAndAdmin_AppendsArgumentsAndRunAsVerb()
+    {
+        var entry = Entry(Ps1Path, launchArguments: "--mode fast", workingDirectory: @"D:\work",
+            alwaysAdmin: true, alwaysUseArguments: true);
+        var info = FilePathLauncher.BuildStartInfo(entry, Plan(entry, FilePathLaunchAction.Launch));
+
+        Assert.Equal(ExpectedPowerShellPath, info.FileName, ignoreCase: true);
+        Assert.Equal("-NoProfile -ExecutionPolicy Bypass -File \"C:\\apps\\script.ps1\" --mode fast", info.Arguments);
+        Assert.Equal(@"D:\work", info.WorkingDirectory);
+        Assert.Equal(FilePathLauncher.AdminVerb, info.Verb);
+    }
+
+    [Fact]
+    public void PowerShellScript_RunWithArguments_AppendsArgumentsOnDemand()
+    {
+        var entry = Entry(Ps1Path, launchArguments: "-x 1");
+        var info = FilePathLauncher.BuildStartInfo(entry, Plan(entry, FilePathLaunchAction.RunWithArguments));
+
+        Assert.Equal("-NoProfile -ExecutionPolicy Bypass -File \"C:\\apps\\script.ps1\" -x 1", info.Arguments);
+    }
+
+    [Fact]
+    public void PowerShellScript_ExtensionMatchIsCaseInsensitive()
+    {
+        var entry = Entry(@"C:\apps\SCRIPT.PS1");
+        var info = FilePathLauncher.BuildStartInfo(entry, Plan(entry, FilePathLaunchAction.Launch));
+
+        Assert.Equal(ExpectedPowerShellPath, info.FileName, ignoreCase: true);
+    }
+
+    [Fact]
+    public void PowerShellScript_TrailingWhitespace_IsTrimmedInInvocation()
+    {
+
+        var entry = Entry(@"C:\apps\script.ps1   ");
+        var info = FilePathLauncher.BuildStartInfo(entry, Plan(entry, FilePathLaunchAction.Launch));
+
+        Assert.Equal(ExpectedPowerShellPath, info.FileName, ignoreCase: true);
+        Assert.Equal("-NoProfile -ExecutionPolicy Bypass -File \"C:\\apps\\script.ps1\"", info.Arguments);
+    }
+
+    [Fact]
+    public void FolderNamedLikePowerShellScript_IsNotIntercepted()
+    {
+        var entry = Entry(@"C:\apps\folder.ps1");
+        var info = FilePathLauncher.BuildStartInfo(entry, Plan(entry, FilePathLaunchAction.Launch, isFolder: true));
+
+        Assert.Equal(@"C:\apps\folder.ps1", info.FileName);
+        Assert.Equal("", info.Arguments);
     }
 
     [Theory]

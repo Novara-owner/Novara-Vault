@@ -10,7 +10,7 @@ How to build, publish, and package Novara from source.
 
 | Tool | Version | Purpose |
 |------|---------|---------|
-| .NET SDK | **10.0.400** (via `global.json`) | Build all C# projects — every project targets `net10.0` (desktop moved off `net8.0` in novara11) |
+| .NET SDK | **10.0.400** (via `global.json`) | Build all C# projects — every project targets `net10.0` |
 | Windows SDK | 10.0.26100.0 | WinUI 3 target (see note below) |
 | Node.js + npm | any recent LTS | Build the `DiaryEditorJs` editor bundles |
 | Inno Setup | 6+ | Compile the installer (`Installer/setup.iss`) |
@@ -23,15 +23,15 @@ How to build, publish, and package Novara from source.
 
 Three inputs are pinned so that the same source produces the same bytes:
 
-- **SDK** — `global.json` pins the .NET SDK to an exact version with `rollForward: disable`, so a machine with a newer feature band cannot silently build with it.
-- **Dependencies** — every project carries a `packages.lock.json`. Restore against it:
+- **SDK**: `global.json` pins the .NET SDK to an exact version with `rollForward: disable`, so a machine with a newer feature band cannot silently build with it.
+- **Dependencies**: every project carries a `packages.lock.json`. Restore against it:
 
   ```powershell
   dotnet restore Novara.slnx -p:RestoreLockedMode=true
   ```
 
   This fails if the project files and the lock files disagree. Use `--force-evaluate` only when you have intentionally changed a package reference. Do not pass locked mode to `dotnet publish -r <rid>` (or a single-file publish): that restore legitimately extends the dependency graph and would be rejected.
-- **Build paths** — `Directory.Build.props` sets `PathMap` in `Release`, mapping the build-machine absolute path to `/_/` so it does not end up in the binaries.
+- **Build paths**: `Directory.Build.props` sets `PathMap` in `Release`, mapping the build-machine absolute path to `/_/` so it does not end up in the binaries.
 
 The packaging job publishes twice in the same run and compares the two trees file by file with SHA-256; any difference fails the build.
 
@@ -86,7 +86,7 @@ dotnet publish NovaraMCP/NovaraMCP.csproj -c Release -r win-x64 --self-contained
 
 Also verify `Microsoft.Graphics.Canvas.dll` and `Microsoft.Graphics.Canvas.Interop.dll` are present — the blur effects need them and degrade silently if they are missing.
 
-The bundled sync server (8.0+) is published as a single compressed, self-extracting file, so the machine that runs it needs no .NET runtime:
+The bundled sync server is published as a single compressed, self-extracting file, so the machine that runs it needs no .NET runtime:
 
 ```powershell
 dotnet publish Novara.Server/Novara.Server.csproj -c Release -r win-x64 --self-contained `
@@ -103,8 +103,8 @@ Empty the publish folder first: `dotnet publish` never deletes leftovers, and a 
 - `Novara.exe` + `Novara.pri` (add the `.pri` manually — the publish output does not include it)
 - the `Host\` subfolder (complete StickNoteHost bundle)
 - `NovaraMCP.exe`
-- `snapshot-viewer.html` — the Novara Snapshot viewer template, loaded by the export flow (7.0+); it must reference `viewer.js` and `viewer.css`, which are inlined on export
-- the `Sync\` subfolder — `NovaraSync.exe` and the `Novara.Web\` reader site (8.0+)
+- `snapshot-viewer.html` — the Novara Snapshot viewer template, loaded by the export flow; it must reference `viewer.js` and `viewer.css`, which are inlined on export
+- the `Sync\` subfolder — `NovaraSync.exe` and the `Novara.Web\` reader site
 - `Assets\128.ico`
 
 ## Tests

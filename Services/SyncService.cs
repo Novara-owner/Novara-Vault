@@ -1938,6 +1938,7 @@ public static class SyncService
     {
         if (outcome.Status == SyncRoundStatus.Pull)
         {
+            _pulledDiarySanitizePending = true;
             SanitizePulledDiaryHtml();
             if (remindersBefore is not null) ResyncReminders(remindersBefore);
 
@@ -1952,6 +1953,11 @@ public static class SyncService
 
                 App.SaveLanguageHint(pulledStore.Database.AppSettings.AppLanguage ?? "");
             }
+        }
+        else if (_pulledDiarySanitizePending)
+        {
+
+            SanitizePulledDiaryHtml();
         }
 
 
@@ -1983,10 +1989,37 @@ public static class SyncService
         }
     }
 
+
+    private static volatile bool _pulledDiarySanitizePending;
+
     private static void SanitizePulledDiaryHtml()
     {
-        var db = App.Store?.Database;
-        if (db is null) return;
+
+
+
+
+        var store = App.Store;
+        var db = store?.Database;
+        if (store is null || db is null) { _pulledDiarySanitizePending = true; return; }
+        var queue = App.UiQueue;
+        if (queue != null && !queue.HasThreadAccess)
+        {
+            _pulledDiarySanitizePending = true;
+            if (queue.TryEnqueue(() => SanitizePulledDiaryHtmlCore(store, db)) != true)
+                CrashLogger.LogNote("SyncPull", "HTML sanitize was not queued - retry on the next round");
+            return;
+        }
+        SanitizePulledDiaryHtmlCore(store, db);
+    }
+
+    private static void SanitizePulledDiaryHtmlCore(NovaraStore store, NovaraDatabase db)
+    {
+
+        if (!ReferenceEquals(App.Store, store) || !store.IsLoaded || !ReferenceEquals(store.Database, db))
+        {
+            _pulledDiarySanitizePending = true;
+            return;
+        }
         var changed = false;
         foreach (var diary in db.DiaryItems)
         {
@@ -1994,7 +2027,21 @@ public static class SyncService
             var clean = HtmlSanitizer.Sanitize(diary.Content ?? "");
             if (!string.Equals(clean, diary.Content, StringComparison.Ordinal)) { diary.Content = clean; changed = true; }
         }
-        if (changed) { try { App.Store?.SaveSync(); } catch {  } }
+        _pulledDiarySanitizePending = false;
+        if (changed)
+        {
+
+
+            _ = System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    if (ReferenceEquals(App.Store, store) && store.IsLoaded && ReferenceEquals(store.Database, db))
+                        store.SaveSync();
+                }
+                catch {  }
+            });
+        }
     }
 
     private static void StartTimer()

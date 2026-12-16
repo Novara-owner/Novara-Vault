@@ -109,8 +109,12 @@ public static class CryptoService
         }
     }
 
+
+    private static string PasswordFingerprint(string password)
+        => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(password)));
+
     private static string CacheKey(string password, byte[] salt, int iterations)
-        => string.Concat(iterations.ToString(), ":", Convert.ToBase64String(salt), ":", password);
+        => string.Concat(iterations.ToString(), ":", Convert.ToBase64String(salt), ":", PasswordFingerprint(password));
 
 
     internal static byte[] DeriveKey(string password, byte[] salt, int iterations = LegacyIterations)
@@ -176,7 +180,7 @@ public static class CryptoService
 
     public static byte[] DeriveKeyArgon2id(string password, byte[] salt, int iterations, int memoryKiB)
     {
-        var cacheKey = "argon2id:" + iterations + ":" + memoryKiB + ":" + Convert.ToBase64String(salt) + ":" + password;
+        var cacheKey = "argon2id:" + iterations + ":" + memoryKiB + ":" + Convert.ToBase64String(salt) + ":" + PasswordFingerprint(password);
         lock (KeyCacheLock)
         {
             for (var i = 0; i < CacheCount; i++)

@@ -56,10 +56,10 @@ Novara 是一款**本地优先的个人知识管理四合一工具**（Windows �
 核心设计理念：
 
 - **本地优先**：所有数据存本地单文件（`%LocalAppData%\Novara\data.novadb`），无云同步、无遥测。
-- **可选加密**：AES-256-GCM，v5 起用 Argon2id、旧格式用 PBKDF2；隐私锁开启时整库加密。
+- **可选加密**：AES-256-GCM，v5 用 Argon2id、旧格式用 PBKDF2；隐私锁开启时整库加密。
 - **隐私锁**：可选，锁屏密码 + 连续 5 次失败锁定 30 分钟；支持 Windows Hello 解锁。
 - **五语言**：中文简体 / 中文繁体 / English / 한국어 / 日本語。
-- **主题**：浅色 / 深色 / 跟随系统 + 类纸档（四款纸色，自 9.0 起）。
+- **主题**：浅色 / 深色 / 跟随系统 + 类纸档（四款纸色）。
 - **桌面便签**：独立进程 `StickNoteHost`，主程序「发送到桌面」联动。
 - **MCP 接口**：对外提供 16 个工具的本地 MCP 服务，供 AI Agent 读写数据。
 - **单文件分发**：.NET 自包含 + Inno Setup 安装向导。
@@ -104,7 +104,7 @@ Novara/
 
 - `Novara.Core` 是「纯逻辑」层：Models / CryptoService / ApiProbeService / ApiChatClient / ApiDiagnoseService / RelayProbeService / ProbeDataSetLoader / PasswordService / NovaraStore / McpLogic / CsvImportExportService / Loc / CoreEnv，以及封存子系统（`SealService`、`SealIndex`/`SealJournal`、`SealContainer*`/`SealBundle*`）。无任何 WinUI 依赖，可独立单测。
 - 主工程 `Services/` 是「UI 相关服务」：StartupService / StickySync / ContextMenuService / CrashLogger / AutoBackupService / McpService / WindowsHelloService / ToastService / ReminderScheduler / ChunkedRender / HtmlSanitizer / DialogDepth / Motion / GlobalHotkeyService / NetworkActivityService / CountdownBorder / RelayCommand 等。
-- `Novara.Sync.Server` 是同步服务端的逻辑：`TokenAuth`（token 哈希、常量时间比较、失败限速）、`SqliteSpaceStore` / `FileSpaceStore`（带版本号的密文存储）与 `RetentionPolicy`。`Novara.Server` 是它的薄 ASP.NET Core 宿主加 `space` 命令行。两者自 9.0 起面向 `net10.0`，无 WinUI 依赖；桌面端与 `Novara.Core` 自 novara11 起也迁移到 `net10.0`。
+- `Novara.Sync.Server` 是同步服务端的逻辑：`TokenAuth`（token 哈希、常量时间比较、失败限速）、`SqliteSpaceStore` / `FileSpaceStore`（带版本号的密文存储）与 `RetentionPolicy`。`Novara.Server` 是它的薄 ASP.NET Core 宿主加 `space` 命令行。两者面向 `net10.0`，无 WinUI 依赖；桌面端与 `Novara.Core` 同样面向 `net10.0`。
 - `Pages/` 是十一个页面：BasicMemoPage / FilePathPage / PlanPage / DiaryPage / DiaryEditorPage / SettingsPage / LockScreenPage / SearchPage / TrashPage / ToolsPage / SealPage。
 
 **核心解耦方式**：
@@ -130,7 +130,7 @@ Novara/
 | `MemoEntries` | 备忘条目 | `MemoEntry` |
 | `AppSettings` | 应用设置 | `AppSettings` |
 
-**硬约束：禁止跨分区查询**——各页只读写对应分区。
+**硬约束：禁止跨分区查询**：各页只读写对应分区。
 
 ### 4.2 文件头格式
 
@@ -159,7 +159,7 @@ Novara/
 
 **EntryField（条目字段）**：`Label` / `Value` / `CanCopy`（是否可一键复制，敏感字段为 true）。
 
-**FilePathEntry（路径条目）**：`Id` / `Name` / `Path` / `Note` / `CreatedAt` / `IsStarred` / `IsPinned` / `IsDeleted` / `DeletedAt` / `WorkspaceId`，外加 14.0 启动字段 `LaunchArguments` / `WorkingDirectory` / `AlwaysUseArguments` / `AlwaysAdmin`（旧记录按默认值读取）。（路径页顺序 = UI 列表顺序，无独立 `Order` 字段。）
+**FilePathEntry（路径条目）**：`Id` / `Name` / `Path` / `Note` / `CreatedAt` / `IsStarred` / `IsPinned` / `IsDeleted` / `DeletedAt` / `WorkspaceId`，外加启动字段 `LaunchArguments` / `WorkingDirectory` / `AlwaysUseArguments` / `AlwaysAdmin`（旧记录按默认值读取）。（路径页顺序 = UI 列表顺序，无独立 `Order` 字段。）
 
 **TodoCard（待办）**：`Id` / `Title` / `IconKey` / `MainText` / `SubTexts` / `CheckedStates` / `CreatedAt` / `IsStarred` / `IsPinned` / `IsDeleted` / `DeletedAt` / `Order` / `ReminderAt` / `ReminderSetAt` / `WorkspaceId`。
 
@@ -185,8 +185,8 @@ Novara/
 ### 5.1 加密算法
 
 - **加密**：AES-256-GCM（v2 头结构；加密参数由版本字节隐含）。nonce 12 字节 + tag 16 字节，认证靠 GCM tag，MD5 字段置零不校验。
-- **密钥派生**：**v5 起为 Argon2id**（m=64 MiB、t=3、p=1，参数写在头部，今后调参不必再换版本字节）。旧格式沿用 PBKDF2-SHA256，格式 v3（5.3+）起为 **3,000,000 次迭代**（参考机解锁约 340 ms）。v2/v3 库解锁后可一次性选择升级 v5；拒绝后不再弹，设置页保留手动入口。
-- **旧版兼容**：2.0 旧数据为 AES-CBC（v1），解锁后自动迁移到 v2 GCM。
+- **密钥派生**：**Argon2id**（m=64 MiB、t=3、p=1，参数写在头部，今后调参不必再换版本字节）。旧格式沿用 PBKDF2-SHA256，**3,000,000 次迭代**（参考机解锁约 340 ms）。旧格式数据库解锁后可一次性选择升级 v5；拒绝后不再弹，设置页保留手动入口。
+- **旧版兼容**：旧版 AES-CBC 数据（v1）解锁后自动迁移到 v2 GCM。
 
 ### 5.2 版本矩阵
 
@@ -194,13 +194,13 @@ Novara/
 |------|------|
 | v1 明文 | 恒为 v1（2.0 兼容），无加密 |
 | v1 CBC | 2.0 旧加密，解锁后弹一次迁移确认 → 升级 v2 |
-| v2 GCM | GCM + 100,000 次 PBKDF2（3.0–5.2 格式） |
+| v2 GCM | GCM + 100,000 次 PBKDF2（旧格式） |
 | v3 GCM | GCM + 3,000,000 次 PBKDF2 |
-| v5 | 自描述头（63 B）：Argon2id（m=64 MiB、t=3、p=1）或 PBKDF2，SHA-256 完整性预检，AAD 绑定头部——11.0 起的现行方案；**10.3.0 及更早无法读取** |
+| v5 | 自描述头（63 B）：Argon2id（m=64 MiB、t=3、p=1）或 PBKDF2，SHA-256 完整性预检，AAD 绑定头部——现行方案；**早于 v5 的旧版本无法读取** |
 
 ### 5.3 密码哈希独立存储
 
-密码哈希存独立明文小文件 `security.dat`（双盐：哈希盐 + 派生盐），**不随库加密**——因为锁屏阶段无密钥可读。哈希格式版本化：V1 = 加盐 SHA-256（旧文件兼容），V2 = PBKDF2-SHA256 3,000,000 次迭代（新文件；旧文件首次验证成功后静默自动升级）。
+密码哈希存独立明文小文件 `security.dat`（双盐：哈希盐 + 派生盐），**不随库加密**：因为锁屏阶段无密钥可读。哈希格式版本化：V1 = 加盐 SHA-256（旧文件兼容），V2 = PBKDF2-SHA256 3,000,000 次迭代（新文件；旧文件首次验证成功后静默自动升级）。
 
 ### 5.4 改密事务
 
@@ -232,7 +232,7 @@ Novara/
 **核心逻辑**：
 
 - **密码提交**：回车 / 解锁按钮 → `VerifyAsync` → `LoadWithPassword`。
-- **提交**：密码一律回车 / 解锁按钮提交。13.x 的自动探测（输入达 6 位防抖 400ms 自动尝试 PBKDF2、失败不计锁定数）已于 14.0 移除；每次显式提交都计数，30 分钟锁定预算统一执行。
+- **提交**：密码一律回车 / 解锁按钮提交。仅键入不会触发解锁尝试；每次显式提交都计数，30 分钟锁定预算统一执行。
 - **错误反馈**：错误红闪震动（`ShakeAndFlashAsync`），解锁成功后内容飞走动画（`PlayExitAnimation`：标题左移 -240、输入框右移 +240、Windows Hello 文字左移、忘记密码下移）。
 - **5 次锁定**：连续 5 次错误 → 红色倒计时呼吸（30 分钟，`lockout.dat` 持久化重启恢复）。
 - **窗口失焦清空密码**（防旁观，规则 G13）。
@@ -270,7 +270,7 @@ Novara/
 
 点击欢迎页任意位置：品牌标碎成 **100,072 颗真彩色沙粒**（每颗取自 logo 像素；1024² 原图按 389×389 采样、alpha ≥ 120）。起爆按 logo 的实时矩形与点击位置为每颗沙粒给出径向外抛速度（300–940 DIP/s，叠加点击方向偏置），施以微重力（210）与阻力（1.25/s），在 1.4s 生命期的最后 0.7s 渐隐。引擎在欢迎页展示期暖机（像素、画布与首帧），沙粒飞出窗口 160 DIP 后剔除，帧距写入 `perf.log`。620ms 换幕时主内容在沙下显形；轮播只在沙尽后经低优先级派发出现。沙堡不可用时退回墨滴路径（`PaintMeltBlob` / `SpreadBlob`）；动效关闭时走 400ms 线性淡出兜底。
 
-### 7.2 首启向导（全屏八页 + 墨滴终章，9.3 起；13.0 新增 Novara Space 页）
+### 7.2 首启向导（全屏八页 + 墨滴终章，含 Novara Space 页）
 
 - **触发**：`HasCompletedCarousel = false` 时首启全屏展示；完成或「跳过」后置位，不再弹。
 - **八页**：入口（一切从右键菜单开始）→ 顶部四标签（备忘 / 路径 / 计划 / 记录四简介）→ 快捷呼出（边缘把手 + 搜索 / 捕获 / 锁定三热键）→ 隐私锁与 Windows Hello → **Novara Space**（封存、时间胶囊与什么留在外面）→ MCP 接口 → 互联（快照与同步）→ 终章（「开始使用」）。点「跳过」到末页，而不是直接退出向导。
@@ -320,7 +320,7 @@ Novara/
 ### 8.4 交互规则
 
 - 弹窗打开：透明 Scrim 点击空白关闭；弹窗内点击不关闭。
-- API Key 卡片：第二行显示 URL；卡上带「检测」按钮（三档连通检测 + 历史），14.0 起左侧另有「模型管理」按钮（官方模型按需拉取、一级只读 + 二/三级单选、星标替代删除、自定义 ID 保留逃生口）。
+- API Key 卡片：第二行显示 URL；卡上带「检测」按钮（三档连通检测 + 历史），左侧另有「模型管理」按钮（官方模型按需拉取、一级只读 + 二/三级单选、星标替代删除、自定义 ID 保留逃生口）。
 - 移入 / 移出：`MenuFlyoutSubItem` 二级子菜单（分组图标 + 未分类）。
 - 拖拽排序：幽灵副本跟手，真卡片不动（稳定版，详见 10.5）。
 - 新条目落位：置顶之后、未分类卡之前（组内插最前）。
@@ -426,7 +426,7 @@ Novara/
 
 **MD 工具栏**（17 按钮：16 命令 + 收起）：撤销 / 重做 / 加粗 / 斜体 / 删除线 / 行内代码 / 标题（单钮 + 弹层选择器，含 H1–H4）/ 无序列表 / 有序列表 / 引用 / 链接 / 图片 / 代码块 / 水平分隔线 / 表格 / 清除格式 / 收起。
 
-**MD 视图三态（Write / Split / Preview，10.0 起；10.2 布局重排）**：`MdViewMode` 枚举 + `SetMdView` 唯一状态机入口（按钮亮灭、JS 派发、工具栏联动、换文档复位全集中于此，禁止散写分支）。入口 = 预览钮点击进**等分分屏**；「灭灯」语义：分屏态点代码钮 → 灯灭进纯预览、点预览钮 → 灯灭进纯代码，纯态点灭的钮 → 回分屏。贯穿分割线可拖**连续 0~100%**（CSS grid `--split` 变量 + 6px divider），拖至极值自动回纯态（C# 纯态函数判定）。**分屏布局（10.2 重排）**：grid 单行三列（`minmax(0,1fr)` 行），**标题移入源码列顶部、随源码滚动滚走**（预览列不显示标题），水平分隔线废除（写态保留），滚动区占满窗口全高；`#md-split-col` 为源码列滚动容器（含 title+sep+ta，滚动条隐藏，尾部 80px 垫），ta 不自滚（`overflow:hidden`，高度交 `autoResize` 的 split 分支设为内容高），预览列尾部同垫 80px——滚到最底尾端不被悬浮工具栏遮挡；**分屏态标题可编辑**（修改经 `autoResize` 刷新列滚动范围）。**行级跟随**（纯模板层实现，textarea 唯一数据源）：按空行分块渲染、每块携带源起始行号；隐藏镜像 div 逐源行测量行高；对齐公式把两列的同一行钉在同一水平线（源码侧换算含标题块高度常数 `titleH`），编辑行在视口带内纹丝不动、视野外才平滑滚回；编辑以 150ms debounce 以编辑块为锚重渲染；`autoResize` 的 height 坍缩-恢复周期保存/恢复列滚动位（防输入跳底）。工具栏按钮/撤销重做经 `setRangeText`/`execCommand` 改值（不触发 input 事件），统一以 `syncAfterEdit()` 立即刷新高度、镜像与预览。左列隐藏滚动条、右列品牌滚动条、长行与表格自动折行适配列宽。HTML 富文本编辑器不参与（一字不动）。
+**MD 视图三态（Write / Split / Preview）**：`MdViewMode` 枚举 + `SetMdView` 唯一状态机入口（按钮亮灭、JS 派发、工具栏联动、换文档复位全集中于此，禁止散写分支）。入口 = 预览钮点击进**等分分屏**；「灭灯」语义：分屏态点代码钮 → 灯灭进纯预览、点预览钮 → 灯灭进纯代码，纯态点灭的钮 → 回分屏。贯穿分割线可拖**连续 0~100%**（CSS grid `--split` 变量 + 6px divider），拖至极值自动回纯态（C# 纯态函数判定）。**分屏布局**：grid 单行三列（`minmax(0,1fr)` 行），**标题移入源码列顶部、随源码滚动滚走**（预览列不显示标题），水平分隔线废除（写态保留），滚动区占满窗口全高；`#md-split-col` 为源码列滚动容器（含 title+sep+ta，滚动条隐藏，尾部 80px 垫），ta 不自滚（`overflow:hidden`，高度交 `autoResize` 的 split 分支设为内容高），预览列尾部同垫 80px——滚到最底尾端不被悬浮工具栏遮挡；**分屏态标题可编辑**（修改经 `autoResize` 刷新列滚动范围）。**行级跟随**（纯模板层实现，textarea 唯一数据源）：按空行分块渲染、每块携带源起始行号；隐藏镜像 div 逐源行测量行高；对齐公式把两列的同一行钉在同一水平线（源码侧换算含标题块高度常数 `titleH`），编辑行在视口带内纹丝不动、视野外才平滑滚回；编辑以 150ms debounce 以编辑块为锚重渲染；`autoResize` 的 height 坍缩-恢复周期保存/恢复列滚动位（防输入跳底）。工具栏按钮/撤销重做经 `setRangeText`/`execCommand` 改值（不触发 input 事件），统一以 `syncAfterEdit()` 立即刷新高度、镜像与预览。左列隐藏滚动条、右列品牌滚动条、长行与表格自动折行适配列宽。HTML 富文本编辑器不参与（一字不动）。
 
 **安全**：
 
@@ -556,7 +556,7 @@ stickies.json（数据目录，避开 data.novadb 独占锁）:
 
 ### 15.3 便签交互
 
-- 整卡拖动 + 边缘 8px 缩放（纯 XAML 指针事件 + `SetWindowPos`，**禁用系统拖动循环**——合成器吞消息）。
+- 整卡拖动 + 边缘 8px 缩放（纯 XAML 指针事件 + `SetWindowPos`，**禁用系统拖动循环**：合成器吞消息）。
 - 锁定置顶（TOPMOST，Activated 里 SetWindowPos 刷新加固）。
 - 纯色块无边框（`WM_NCCALCSIZE` 满铺根除客户区白边 + DWM 系统圆角 + DWM 边框色 NONE）；Alt+Tab 不可见（`TOOLWINDOW`）。
 - 主题 / 语言跟随：`stickies.json.theme/language` 快照 + watcher，Host 永不因主题重启；**卡片颜色与尺寸持久化**（`stickies.json` 的 `Color` / `W` / `H`，主程序与 Host 双侧模型副本锁步）。
@@ -616,23 +616,23 @@ NovaraMCP.exe（纯转发 stdio 前端，手写 JSON-RPC：initialize / tools/li
 
 ## 17. 互联时代：快照、同步与自托管
 
-互联时代跨三个版本：Novara Snapshot（7.0）→ 跨设备同步（8.0）→ 自托管产品化（9.0）。互联契约是密钥、信封与字段白名单的唯一来源。
+互联时代包含 Novara Snapshot、跨设备同步与自托管产品化。互联契约是密钥、信封与字段白名单的唯一来源。
 
-### 17.1 Novara Snapshot（7.0）
+### 17.1 Novara Snapshot
 - 将勾选的数据分区导出为一个自包含、永远加密的 HTML 查看器，任何设备可读。
 - 容器 = `.novaenc` v4（44 字节自描述头作为 AES-GCM 附加数据、PBKDF2-SHA256 3,000,000 次迭代、gzip 载荷）——与加密备份完全同一份版本化契约。
 - 每次导出都必须输入密码（隐私锁密码或独立密码），且恒产出加密容器，与本机库自身是否加密无关。
 - 源码：`SnapshotViewer/`——`index.html` 模板 + `viewer.js` / `viewer.css` 单一来源，导出时内联回自包含单文件；`decryptSnapshot` / `render` 稳定契约；TOTP 在浏览器本地实时计算。
 
-### 17.2 跨设备同步（8.0）
+### 17.2 跨设备同步
 - 引擎（`Novara.Core/Services/Sync*.cs`）：`SyncEngine`（一轮编排）、`SyncPlanner`（纯决策：NoOp / Push / Pull / Conflict / WaitUnlocked / RestorePending / RollbackRejected）、`SyncApiClient`、`SyncPayloadApplier`（经已发布的 `ImportBackup` 链路落地远端载荷，本机设置保留）、`SyncStateStore`。
 - 服务端：`Novara.Sync.Server`（逻辑：`SqliteSpaceStore` / `FileSpaceStore`、`TokenAuth`、`RetentionPolicy`）+ `Novara.Server`（宿主，`AssemblyName=NovaraSync`；REST 端点与 `space` 命令行）。契约上只经手密文：`If-Match` 乐观并发、被覆盖版本保留为冲突副本、永不解密。
 - 网页阅读器/编辑器：`Novara.Web/` 托管于 `/web`；令牌与口令只在内存，零持久化。
 - PC 侧接线：`Services/SyncService.cs`（会话、定时器、配对）+ 设备中心 + 本地同步审计（`SyncAuditLog`）。
 
-### 17.3 自托管与检查更新（9.0）
+### 17.3 自托管与检查更新
 - 官方 Docker 镜像（多阶段、非 root、`/data` 卷、HEALTHCHECK），配 `deploy/compose/` 与参数化的 `deploy/Caddyfile` 实现自动 HTTPS。
-- 服务端工程面向 **net10.0**；桌面端与 `Novara.Core` 自 novara11 起也迁移到 net10.0（`Novara.Core` 是唯一共享层）。
+- 服务端工程面向 **net10.0**；桌面端与 `Novara.Core` 同样面向 net10.0（`Novara.Core` 是唯一共享层）。
 - 运维命令行：`NovaraSync space create|list|show|delete|rotate-secret`（支持 `--json`，退出码 0 / 1 / 2）。
 - 应用内检查更新：手动检查 + 可选的自动检查（默认关闭；应用运行期间最多每 6 小时一次）。拉取 novara.xin 上的静态 `latest.json` 清单，先验清单的 ECDSA 签名、再校验 SHA-256，之后才安装。
 
@@ -645,10 +645,10 @@ NovaraMCP.exe（纯转发 stdio 前端，手写 JSON-RPC：initialize / tools/li
 
 ### 18.1 主题
 
-- 主题档位：**跟随系统 / 深色 / 浅色**，另有**「类纸」档（9.0 起）**四款纸色——**Cream（米黄）/ Almond（淡杏）/ Kraft（牛皮）/ Newsprint（冷灰）**；全新安装默认淡杏（9.0 起）。
+- 主题档位：**跟随系统 / 深色 / 浅色**，另有**「类纸」档**四款纸色——**Cream（米黄）/ Almond（淡杏）/ Kraft（牛皮）/ Newsprint（冷灰）**；全新安装默认淡杏。
 - 类纸实现：锁定浅色布局 + 启动时把 Paper 色表改写进内存 Light 槽（`Themes/PaperTheme.cs`，`App.xaml` 原值零改动）。存储字面量为中文「类纸 · 〈款名〉」（属既有中文字面量存储族）；读到未知字面量的旧版本按 switch default 安全降级为跟随系统。明文 `paper.dat` 提示让锁屏在解锁前即可取纸色。同一实现可扩展 N 款（色表 = 数据）。
 - 档位切换一律走「存储 + 重启」闭环（**不做运行时热切换**）。
-- `AnimationsEnabled`（动效开关）与 `EdgeMenuSide`（停靠边侧）为 9.0 新增**本机偏好**字段——永不进入同步白名单；动效开关走「确认弹窗 + 保存 + 重启」闭环。
+- `AnimationsEnabled`（动效开关）与 `EdgeMenuSide`（停靠边侧）为**本机偏好**字段——永不进入同步白名单；动效开关走「确认弹窗 + 保存 + 重启」闭环。
 - 动态取色必须走 `App.GetBrush(key)`（按程序主题手动选字典），禁止直接索引 `Application.Current.Resources`，禁止缓存 Brush 引用。
 - 品牌色统一 `#7276FF`（`AppPrimaryButtonBrush` / `AppAccentBrush` / `AppDialogBorderBrush` 三主题字典同值）。
 - 按钮三级体系：主操作蓝（`#7276FF` → hover `#8C93FF` → pressed `#5855FF`）、次操作描边、危险红（`#CCFF4545` → `#FFFF4545` → `#CC3A3A`）。
@@ -750,7 +750,7 @@ NovaraMCP.exe（纯转发 stdio 前端，手写 JSON-RPC：initialize / tools/li
 ### Novara.Core（纯逻辑）
 
 - **NovaraStore**：`Load` / `LoadWithPassword` / `SaveAsync`（SemaphoreSlim 串行 + 快照合并 + 300ms 去抖）/ `SaveSync` / `EnableEncryption` / `DisableEncryption` / `Reencrypt`（失败回滚）/ `ExportBackup`（恒明文 + 软删过滤）/ `ImportBackup`（校验 + 回滚 + 归一化 + Id 去重）/ `ResetDatabase`；写盘 tmp+Move 原子替换 + Flush(true)。
-- **CryptoService**：`Encrypt`（v1 CBC）/ `Decrypt` + `EncryptGcm` / `DecryptGcm`（v2/v3 GCM），以及 v5 自描述头（Argon2id 或 PBKDF2、SHA-256 完整性预检、AAD 绑定头部）；格式 v3 起为 PBKDF2-SHA256 3,000,000 次迭代。另有 `ExportBackup`（明文）、`ExportBackupEncrypted`（`.novaenc` v4 容器）与 GZip 解压炸弹防护。
+- **CryptoService**：`Encrypt`（v1 CBC）/ `Decrypt` + `EncryptGcm` / `DecryptGcm`（v2/v3 GCM），以及 v5 自描述头（Argon2id 或 PBKDF2、SHA-256 完整性预检、AAD 绑定头部）；PBKDF2-SHA256 3,000,000 次迭代。另有 `ExportBackup`（明文）、`ExportBackupEncrypted`（`.novaenc` v4 容器）与 GZip 解压炸弹防护。
 - **PasswordService**：`security.dat` 双盐 + 版本化密码哈希（V1 加盐 SHA256 → V2 PBKDF2-SHA256 3M）固定时间比较；`lockout.dat`（FailCount/Until/Enabled）；`SetBaseDir` 路径注入。
 - **ApiProbeService**：入口一，厂商识别 + 协议矩阵 + 错误分类 + 脱敏（见 21）。
 - **ApiChatClient**：共享聊天客户端（OpenAI/Anthropic/Gemini 三协议 + 流式 + usage/TTFT + chat 端点推导）。
@@ -775,7 +775,7 @@ NovaraMCP.exe（纯转发 stdio 前端，手写 JSON-RPC：initialize / tools/li
 - **ReminderScheduler**：schtasks 注册一次性任务。
 - **ChunkedRender**：分批渲染辅助（DispatcherQueue 低优先级分帧）。
 - **HtmlSanitizer**：XSS 白名单净化（从 DiaryEditorPage 提取，供 HTML 导出 / MCP format=html 复用）。
-- **Motion**：令牌化动效层（6.0）——时长 / 缓动工厂 / 弹窗 Show-Hide Transform 通道 / stagger 接线，全程序动画唯一参数来源。
+- **Motion**：令牌化动效层——时长 / 缓动工厂 / 弹窗 Show-Hide Transform 通道 / stagger 接线，全程序动画唯一参数来源。
 - **DialogDepth**：弹窗基础设施——ThemeShadow 挂接、压暗层（Veil）显隐、可选的模糊 / tint 景深处理。
 - **GlobalHotkeyService**：全局热键——快速捕获（Ctrl+Shift+N）与立即锁定（Ctrl+Shift+L）。
 - **NetworkActivityService**：本地网络流水——API 检测等用户主动调用前后 Begin/End，驱动标题栏指示器。
@@ -899,23 +899,24 @@ Novara/
 | 6.0 | 2026-09-06 | 动效设计系统、工作区、快速捕获、网络活动指示器、首启导览；五轮全域核验（约 250 项修复）与 MCP 安全加固 |
 | 6.1 | 2026-09-06 | 修复：无过滤视图下新建空分组不再消失；工作区激活时 Toast 明确说明可见条件 |
 | 6.2 | 2026-09-07 | 全页面弹窗小窗自适应；便签弹窗整页滚动；图标双向无限环选择器；编辑器正文占位符；备忘页区域化置顶与归属变化剥除；增量核验（4 项修复） |
-| 7.0 | 2026-09-10 | **互联时代开启** —— Novara Snapshot：加密自包含 HTML 查看器导出（`.novaenc` v4 容器）、浏览器只读查看器（本地 TOTP、深浅主题）、强制加密门槛、部署指南（novara.xin） |
-| 8.0 | 2026-09-19 | **跨设备同步** —— 经由随安装包自带的自托管服务端做端到端加密同步（带版本号的密文存储、token 鉴权、设备注册与撤销）；网页阅读器支持受限编辑并重加密上传；库级冲突处理且保留被覆盖的那一版；设备中心与本地同步审计；全仓多轮发布前核验 |
-| 9.0 | 2026-09-28 | **一条命令自托管** —— 官方 Docker 镜像、compose + Caddy 自动 HTTPS、运维命令行（space list/show/delete/rotate-secret）、服务端运行时升至 .NET 10、桌面便签重做、应用内检查更新；两轮发布前核验 |
+| 7.0 | 2026-09-10 | **互联时代开启**：Novara Snapshot：加密自包含 HTML 查看器导出（`.novaenc` v4 容器）、浏览器只读查看器（本地 TOTP、深浅主题）、强制加密门槛、部署指南（novara.xin） |
+| 8.0 | 2026-09-19 | **跨设备同步**：经由随安装包自带的自托管服务端做端到端加密同步（带版本号的密文存储、token 鉴权、设备注册与撤销）；网页阅读器支持受限编辑并重加密上传；库级冲突处理且保留被覆盖的那一版；设备中心与本地同步审计；全仓多轮发布前核验 |
+| 9.0 | 2026-09-28 | **一条命令自托管**：官方 Docker 镜像、compose + Caddy 自动 HTTPS、运维命令行（space list/show/delete/rotate-secret）、服务端运行时升至 .NET 10、桌面便签重做、应用内检查更新；两轮发布前核验 |
 | 9.1 | 2026-09-29 | 热修复 —— TOTP 行冻结根因为 WinUI 3 托管壳 GC 暗坑（注册表回强引用）、TOTP 进度条丝滑化、拖拽顺滑化、冷静期确认键首帧闪红、设置页品牌色状态 |
 | 9.2 | 2026-09-30 | 热修复 —— 关闭程序后提醒照常触发（任务计划程序 COM、区域无关开始边界、关闭电池门、任务写显式用户 SD）；提醒边框品牌蓝→暗红每秒平滑渐变；临期卡上移置顶区下方；到期弹窗呼吸边框；危险红单一来源类纸按款柔化；检查更新按钮提醒点 |
 | 9.3 | 2026-10-07 | 热修复 —— 首启向导重做为全屏七页导览（墨滴终章；欢迎页从点击位置化开）；日记/文档编辑器失败诊断（成因分派、可复制细节、重试、获取运行时链接、全链路日志），WebView2 运行时缺失或损坏不再静默失败；编辑器初始化加固（环境对象缓存 + 防重入旗标，根除「already initialized with a different CoreWebView2Environment」报错）；非中文系统下向导混语修复 |
 | 9.4 | 2026-10-08 | 性能与加固 —— PBKDF2 派生密钥缓存（加密库保存从约 330 ms 降到毫秒以下）；移除三条中低端机型热路径（逐卡读注册表、每秒画刷重建、密码操作移出 UI 线程）；密码弹窗在飞全程锁定；提醒边框拖拽后保持；自托管服务端写路径栅栏防跨进程删除竞态 + CLI 修复（接受 `-` 开头空间 id、退出码契约、误拼子命令拒绝）；compose 默认标签回到 latest |
-| 10.0 | 2026-10-08 | **可信基线** —— Markdown 分屏预览（行级跟随）；发布物以 Sigstore keyless 签名（容器镜像与安装包）；可复现构建（SDK 精确钉版、NuGet 锁文件以锁定模式还原、Release 态路径映射、CI 内两趟发布逐字节比对）；公开双语威胁模型；代码签名政策；CI 依赖、许可证与覆盖率门禁 |
+| 10.0 | 2026-10-08 | **可信基线**：Markdown 分屏预览（行级跟随）；发布物以 Sigstore keyless 签名（容器镜像与安装包）；可复现构建（SDK 精确钉版、NuGet 锁文件以锁定模式还原、Release 态路径映射、CI 内两趟发布逐字节比对）；公开双语威胁模型；代码签名政策；CI 依赖、许可证与覆盖率门禁 |
 | 10.1 | 2026-10-09 | 热修复 —— 提权实例下文件/文件夹/保存选择器静默失效根治（全部迁移 Win32 原生对话框）；无效路径「打开」按钮恒可点（点击给提示）；计划页提醒边框粗细随颜色同进度连续渐变（1→3px）；操作提示语义两态（报错=危险红叉经 AppDanger 双轨取色、成功=品牌蓝对勾，约 50 处调用点标注）；Sigstore 无密钥签名随版生效（signature.bundle 随 Release 附带） |
 | 10.2 | 2026-10-10 | 体验重排 —— Markdown 分屏布局重做（标题移入源码列随滚动、水平分隔线废除、滚动区占满全高、两列尾部 80px 垫、分屏态标题可编辑、行级跟随含 titleH 常数换算）；工具栏按钮/撤销重做修改源码后预览即时刷新（setRangeText/execCommand 不触发 input 事件的历史问题，统一 syncAfterEdit）；分屏态输入不再跳底（autoResize 保存/恢复列滚动位） |
 | 10.3 | 2026-10-11 | 修复——原生保存对话框按所选文件类型追加默认扩展名，并在写盘前兜底补全，恢复全部 12 处导出/备份路径的扩展名（10.1–10.2 回归；那些版本导出的文件完好，手动补后缀即可） |
-| novara11 (11.0) | 2026-10-19 | **加固** —— 桌面端迁移 .NET 10；主库 v5 容器（Argon2id + 参数自描述 + SHA-256 免解锁预检）；同步分区增量上传；更新清单 ECDSA 签名（fail-closed）；备份快照完整性清单与 GFS 分层保留；应用内可选自动检查更新（默认关闭）；96 个弹窗宽度五档收敛与窗口自适应；深度检测双弹窗重构；多轮全量审查修复 470 余项 |
-| novara11.R1 (11.1) | 2026-10-22 | **编辑器热修复**——恢复 HTML 插图（正确 `IShellItemArray` + 多选）、多图一次插入、图片选中态可在点空白/标题/Esc 时取消、工具栏命令后焦点留在编辑器；无数据、运行时或协议变更 |
-| novara12 (12.0) | 2026-10-28 | **交互重构（「心手相应」）**——备忘/计划页卡片折叠胶囊（750 毫秒长按区分标题点击与拖拽）；展示模式三档与跟随记忆（手动折叠跨重启保留，并作为可选字段经加密同步漫游）；路径页实时属性行（停滞看门狗、三工位并发、悬浮详情、打开文件按钮）；API 条目卡上检测按钮；待办卡常驻「共 n 条 · 已完成 m」进度；按下连续性动效整修；计划页拖拽改布局缓存计算 |
-| novara13 (13.0) | 2026-11-20 | **Novara Space 与时间胶囊**——`%LocalAppData%\Novara\seal` 下的独立密码加密空间（自有 Argon2id 包裹密钥、AES-256-GCM 容器、独立锁定、只在本机；不进入搜索、同步、MCP、快照与回收站）；时间胶囊 1 分钟–40 年并识别时钟回拨；`.novabundle` 导出导入；16 个 MCP 工具（`restore_item`、`get_auth_status`）；八页首启向导；欢迎页沙堡 100,072 颗粒子；贯穿备份、同步、空间与查看器的可靠性加固 |
-| novara14 (14.0) | 2026-12-08 | **启动器版本（「器不厌精」）**——文件页升级为程序与脚本启动器（唯一启动按钮、可运行类型金色分隔线、启动配置：参数 / 起始目录 / 始终管理员、右键运行变体、错误分类 Toast）；API Key 工具重做（模型 ID 退出表单、官方模型按需拉取 + 一级只读 + 二/三级单选、星标替代删除、自定义 ID 保留）；探针数据集 v3（数值型期望值、用户数据集优先）；移除锁屏 13.x 自动探测（一律回车提交、30 分钟锁定统一）；安装器文件复制紧前清理全部四进程 |
+| novara11 (11.0) | 2026-10-19 | **加固**：桌面端迁移 .NET 10；主库 v5 容器（Argon2id + 参数自描述 + SHA-256 免解锁预检）；同步分区增量上传；更新清单 ECDSA 签名（fail-closed）；备份快照完整性清单与 GFS 分层保留；应用内可选自动检查更新（默认关闭）；96 个弹窗宽度五档收敛与窗口自适应；深度检测双弹窗重构；多轮全量审查修复 470 余项 |
+| novara11.R1 (11.1) | 2026-10-22 | **编辑器热修复**：恢复 HTML 插图（正确 `IShellItemArray` + 多选）、多图一次插入、图片选中态可在点空白/标题/Esc 时取消、工具栏命令后焦点留在编辑器；无数据、运行时或协议变更 |
+| novara12 (12.0) | 2026-10-28 | **交互重构（「心手相应」）**：备忘/计划页卡片折叠胶囊（750 毫秒长按区分标题点击与拖拽）；展示模式三档与跟随记忆（手动折叠跨重启保留，并作为可选字段经加密同步漫游）；路径页实时属性行（停滞看门狗、三工位并发、悬浮详情、打开文件按钮）；API 条目卡上检测按钮；待办卡常驻「共 n 条 · 已完成 m」进度；按下连续性动效整修；计划页拖拽改布局缓存计算 |
+| novara13 (13.0) | 2026-11-20 | **Novara Space 与时间胶囊**：`%LocalAppData%\Novara\seal` 下的独立密码加密空间（自有 Argon2id 包裹密钥、AES-256-GCM 容器、独立锁定、只在本机；不进入搜索、同步、MCP、快照与回收站）；时间胶囊 1 分钟–40 年并识别时钟回拨；`.novabundle` 导出导入；16 个 MCP 工具（`restore_item`、`get_auth_status`）；八页首启向导；欢迎页沙堡 100,072 颗粒子；贯穿备份、同步、空间与查看器的可靠性加固 |
+| novara14 (14.0) | 2026-12-08 | **启动器版本（「器不厌精」）**：文件页升级为程序与脚本启动器（唯一启动按钮、可运行类型金色分隔线、启动配置：参数 / 起始目录 / 始终管理员、右键运行变体、错误分类 Toast）；API Key 工具重做（模型 ID 退出表单、官方模型按需拉取 + 一级只读 + 二/三级单选、星标替代删除、自定义 ID 保留）；探针数据集 v3（数值型期望值、用户数据集优先）；移除锁屏 13.x 自动探测（一律回车提交、30 分钟锁定统一）；安装器文件复制紧前清理全部四进程 |
+| novara14.R1 (14.1) | 2026-12-16 | **稳定性与隐私修复版**：备忘编辑可靠性（先开弹窗再布局动态控件、失败重试、不留半填表单）；MCP 写入回滚与统一数据线程域、仅当前用户管道、连接上限、审计同步刷盘、密钥缓存指纹；远程日记图片隐私（默认拦截、受控图片下载器、大图分片回显）；`.ps1` 通过 PowerShell 启动；隐私锁欢迎文案与联系邮箱更新 |
 
 ---
 
-> Novara 以「本地优先、简洁私密」为设计核心。所有数据属于用户，不离开本机——而自 7.0 起，凡是离开的（快照，以及 8.0 起的跨设备同步）都经过端到端加密，服务器只经手密文。
+> Novara 以「本地优先、简洁私密」为设计核心。所有数据属于用户，不离开本机；凡是离开的（快照与跨设备同步）都经过端到端加密，服务器只经手密文。

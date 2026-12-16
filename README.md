@@ -31,93 +31,96 @@
 
 ---
 
-Novara is a **local-first personal data control layer — for you, and for your AI agents**, built with C# and WinUI 3. Your data lives on your machine in a single encrypted database — **no cloud uploads, no telemetry, no account registration**. Your AI agents can use it through a permission-checked interface, and since 7.0 your data can travel with you: encrypted snapshots you can read anywhere. Since 8.0 it also **synchronizes across your own devices** through a server you host yourself — no account, no official cloud, and the server still only ever handles ciphertext: the plaintext never leaves your control.
+Novara is a **local-first personal data control layer, for you and for your AI**, built with C# and WinUI 3. It is not a password manager, and it is not a note-taking app: both you and your AI can use the data, but only you hold the keys.
 
-Not a password manager. Not a notes app. A data control layer for the AI era — **both you and your AI can use the data, but only you hold the keys.**
+Your data lives on your own machine in a single encrypted database, **with no cloud uploads, no telemetry, and no account registration**, and it works fully offline. When you need to take it somewhere, data can travel with you as an **encrypted snapshot** you can read anywhere, or it can **sync across devices through a server you host yourself**, with no account and no official cloud; the server only ever handles ciphertext, and the plaintext never leaves your control. Your AI reaches the same data through a permission-checked MCP interface, and you decide exactly how far that access goes.
 
-Today that layer takes the shape of memos (with built-in API-key connectivity testing), a **program & script launcher** (formerly file path backup), to-dos, sticky notes, and rich-text records, in one fast, native application that works fully offline. Since 13.0 it also includes **Novara Space** — a separate, password-protected place for sealed files and time capsules. Your data lives in `%LocalAppData%\Novara\` as a portable single-file database, optionally protected by **AES-256-GCM authenticated encryption** with a password of up to 64 characters.
+Today this layer works as memos (with built-in API-key detection), a program and script launcher, a task board, desktop sticky notes, and rich-text records, together with Novara Space (a separate, password-protected place for sealed files and time capsules). All of it ships in one fast, native Windows application. Data is stored in a portable single-file database under `%LocalAppData%\Novara\`, optionally protected by **AES-256-GCM authenticated encryption** with a password of 6 to 64 characters.
 
-> **System requirements (2026):** Windows 10 version 2004 (build 19041) or later, x64. **Windows 10 reached end of support on 14 October 2025**; Novara still installs and runs on it, but no Windows 10 security updates are promised. Use a supported Windows release for a maintained operating system.
+> **System requirements (2026):** Windows 10 version 2004 (build 19041) or later, x64. **Windows 10 reached end of support on 14 October 2025.** Novara still installs and runs on it, but no further Windows 10 security updates are promised. Use a supported Windows release to keep the operating system maintained.
 
 ---
 
-## Security & Privacy Lock
+## Security and the Privacy Lock
 
-Optional password protection backed by **AES-256-GCM authenticated encryption**. Once enabled, your entire database is encrypted at rest — every memo, path, todo, note, and record becomes unreadable without the correct password. Passwords may be **6 to 64 characters** and are never stored in plaintext: only a salted, versioned password hash is kept locally (PBKDF2-SHA256, 3,000,000 iterations); the database key itself is derived with **Argon2id** (64 MiB, three passes), while older databases keep opening through PBKDF2 and can upgrade in place. There is no backdoor, no recovery mechanism, and no cloud dependency — if you forget your password, the only way forward is to wipe the database and start over.
+Optional password protection based on **AES-256-GCM authenticated encryption**. Once enabled, the entire database is encrypted at rest: without the correct password, no memo, path, todo, sticky note, or record can be read.
 
-GCM adds **authenticated encryption**: any tampering with the encrypted file is detected by the cryptographic tag, so corrupted or modified data is reported instead of silently misread. Older databases upgrade in place: the 2.0-era AES-CBC format migrates to GCM after one confirmation, and since 5.3 the key derivation is calibrated at **3,000,000 PBKDF2 iterations** (format v3) via a one-time opt-in prompt. The current format stores its KDF parameters and salt in a self-describing header, with a SHA-256 integrity checksum for a pre-unlock corruption check.
+Passwords may be **6 to 64 characters** and are never stored in plaintext. Only a salted, versioned password hash is kept locally (PBKDF2-SHA256, 3,000,000 iterations), and the database key is derived with **Argon2id** (64 MiB, three passes). GCM provides **authenticated encryption**: any tampering with the encrypted file is caught by the cryptographic tag, and damaged or modified data is reported instead of being silently misread. The KDF parameters and salt are stored in a self-describing header, with a SHA-256 integrity checksum that can be verified before unlocking.
 
-Security is reinforced by a **30-minute lockout after 5 consecutive failed attempts** — the counter and lock state persist across restarts and use a monotonic clock to resist system-time rollback. Since 5.0, you can also unlock with **Windows Hello** (biometrics / PIN). And since 5.1 the vault can lock itself: on demand (**Ctrl+Shift+L**), after an idle timeout of your choosing, or whenever Windows locks its session. The lock screen follows your system theme, covers the entire window, and clears its input automatically when the window loses focus.
+There is no backdoor, no recovery mechanism, and no cloud dependency. If you forget the password, the only way forward is to wipe the database and start over.
+
+Additional protections:
+
+- **Windows Hello unlock**: biometrics or PIN
+- **Automatic locking**: on demand (**Ctrl+Shift+L**), after an idle timeout you choose, or when Windows locks the session
+- **Brute-force protection**: five consecutive failures lock the database for 30 minutes; the counter and lock state persist across restarts and use a monotonic clock to resist system-time rollback
+- **Lock screen hardening**: follows the system theme, covers the whole application, and clears input when the window loses focus
 
 <p align="center">
-  <img src="images/English-UnlockPage-v13.png" alt="Privacy lock screen" width="420" />
+  <img src="images/English-UnlockPage-v13.png" alt="Privacy lock screen" width="720" />
 </p>
 
 ## Memo Manager
 
-The home page where all your memos live — the central hub of Novara. Organize entries into custom groups, star or pin important ones for instant access, and move entries between groups via the context menu.
+The home page that holds every memo, and the central hub of Novara. Organize entries into custom groups, star or pin the ones you need often, and move entries between groups from the context menu.
 
-Eight built-in entry types cover the majority of use cases:
+Eight built-in entry types cover most everyday cases:
 
-- **Email** — address + password
-- **Account** — account name + password
-- **API Key** — key + endpoint URL; the model list is maintained from the card's model-management button (official models fetched on demand, plus custom IDs)
-- **Website** — name + URL
-- **Bank Card** — card details
-- **WiFi** — network credentials
-- **ID** — identity documents
-- **Custom** — unlimited flexible key-value fields
+- **Email**: address and password
+- **Account**: account name and password
+- **API Key**: key and endpoint URL; the model list is maintained from the card's model-management button (official models fetched on demand, plus custom IDs)
+- **Website**: name and URL
+- **Bank Card**: card details
+- **WiFi**: network credentials
+- **ID**: identity document details
+- **Custom**: unlimited flexible key-value fields
 
-Starred and pinned entries are lifted to the top, and every card displays its key information on the second line so you can identify entries at a glance. Sensitive field rows carry a one-click copy button, and a built-in generator creates random passwords, UUIDs, and tokens right inside the entry dialogs.
-
-Email, account, website, and WiFi entries also accept a **TOTP secret** (paste an `otpauth://` URI or a Base32 key): the card then shows a live 6-digit code with remaining seconds, a countdown bar, and one-click copy — a proper two-factor companion without a phone.
+Every sensitive field row has a one-click copy button, and the entry dialog can generate random passwords, UUIDs, and tokens on the spot. Email, account, website, and WiFi entries also accept a **TOTP secret** (paste an `otpauth://` URI or a Base32 key): the card then shows the live 6-digit code, the remaining seconds, a countdown bar, and one-click copy, so two-factor codes are available without reaching for a phone.
 
 <p align="center">
   <img src="images/English-MemoPage-v14.png" alt="Memo manager" width="720" />
 </p>
 
-### API Key Management & Detection
+### API Key Management and Detection
 
-Every API Key entry ships with a **three-tier detection** system, run entirely against the endpoint you configured — your key never leaves your machine except to that endpoint:
+Every API Key entry includes a **three-tier detection** system, and all of it runs only against the endpoint you configured. Your key never leaves your machine except to that endpoint.
 
 | Tier | What it does | Token cost |
 |------|--------------|-----------|
 | **Connectivity test** | Probes `GET /v1/models` to verify the key is valid | 0 |
-| **Status diagnosis** | Infers balance presence, reads metadata, measures latency / TTFT | 1–3 |
-| **Relay probe** | 8 weighted probes detect model substitution, "watering down", and poisoning | tens–hundreds |
+| **Status diagnosis** | Infers whether balance is present, reads metadata, measures latency and TTFT | 1–3 |
+| **Relay probe** | 8 weighted probes detect model substitution, watered-down service, and poisoning | tens to hundreds |
 
-The relay probe is Novara's standout feature for the API-relay era: it sends randomized, nonce-tagged test prompts and cross-checks **identity**, **capability benchmarks**, **format compliance**, **token billing**, **tool calling**, **hidden injection**, **response poisoning**, and **long-context truncation**, then produces a weighted risk verdict (trusted / mostly trusted / suspected risk / high risk). Probe data lives in a local, updatable `ProbeDataSet.json`, and all results carry a fixed disclaimer — this is a probabilistic self-check, not a legal proof.
+The relay probe is Novara's answer to the API-relay era. It sends randomized, nonce-tagged test prompts and cross-checks eight dimensions: **identity**, **capability benchmarks**, **format compliance**, **token billing**, **tool calling**, **hidden injection**, **response poisoning**, and **long-context truncation**. The result is a weighted risk verdict (trusted, mostly trusted, suspected risk, high risk). Probe data lives in a local, updatable `ProbeDataSet.json`, and every result carries a fixed disclaimer: this is a probabilistic self-check, not legal proof.
 
 <p align="center">
   <img src="images/English-API-v13.png" alt="API connectivity test and relay probe" width="720" />
 </p>
 
-## Program & Script Launcher
+## Program and Script Launcher
 
-The former path backup page is now a launcher for programs and scripts: keep a BAT, CMD, PS1 or EXE off your desktop and still start it in one click. Each card keeps its name, full path and a single launch button, and can store a launch configuration — arguments, working directory, and always-run-as-administrator.
+Programs that would otherwise sit on your desktop, such as BAT, CMD, PS1, and EXE files, can be started from Novara in one click. Each card keeps a name, the full path, and a single launch button, and it can store a launch configuration: arguments, working directory, and always run as administrator.
 
-Path probing now serves as a **pre-launch health check**: a **red border** means the target is missing or inaccessible; a healthy card shows the theme's brand-blue border. Checks run on create/edit, on a 30-minute timer, on startup, on a full scan from the empty area, or via right-click on an individual card.
+- **Pre-launch health check**: a **red border** means the target is missing or inaccessible, while a healthy card shows the theme's brand-blue border. Checks run when an entry is created or edited, on a 30-minute timer, at launch, on a full scan from the empty area, and from a card's context menu
+- **Runnable types at a glance**: launchable entries (EXE/MSI/MSIX/APPX/COM/SCR/CPL/MSC/JAR, BAT/CMD/PS1/VBS/VBE/JS/JSE/WSF/WSH/SH/PY/PYW/AHK/AU3, LNK/URL) are marked with a **gold divider**, while ordinary paths keep the neutral gray divider; when a target is missing, the red border and red launch icon already show it is unavailable
+- **Everything in the context menu**: run as administrator, run with arguments, open the containing folder, copy the path, configure, edit, pin, star, re-check, delete
 
-Cards whose target is a runnable type (EXE/MSI/MSIX/APPX/COM/SCR/CPL/MSC/JAR, BAT/CMD/PS1/VBS/VBE/JS/JSE/WSF/WSH/SH/PY/PYW/AHK/AU3, LNK/URL) mark themselves with a **gold divider line**; ordinary paths keep the neutral divider. A missing runnable target keeps its gold divider — the red border and red launch icon already tell you the target is gone, while the divider answers "is this a launchable entry?".
-
-Right-click any card for **Run as administrator**, **Run with arguments** (hidden when no arguments are saved), open the containing folder, copy the path, **Configure**, **Edit**, pin, star, re-check, or delete. Configure manages saved arguments (used by default, or only from the context menu), the working directory, and always-run-as-administrator; Edit changes name, path and note.
-
-Why not a memo entry type? Memos store data; this page performs actions. Keeping launching on its own page keeps the keyboard and safety semantics of a launcher separate from text records.
+The launcher is deliberately separate from memos: memos store data, and this page performs actions.
 
 <p align="center">
   <img src="images/English-FilePage-v14.png" alt="Program and script launcher" width="720" />
 </p>
 
-## Task Dashboard
+## Task Board
 
-A lightweight productivity board that combines to-do lists, sticky notes, and timed reminders.
+A lightweight board that combines to-dos, sticky notes, and timed reminders in one place.
 
-- **Todo cards** — main task + optional subtasks with smart linkage: all subtasks checked auto-completes the main task; unchecking any subtask reopens it. States persist across restarts.
-- **Sticky notes** — quick unstructured notes; long content or line breaks show an expand button.
-- **System reminders** — right-click the empty board to add a countdown card that rings, pulses, and closes automatically, even when Novara is not running.
+- **Todo cards**: a main task with optional subtasks and smart linkage, where checking every subtask completes the main task and unchecking any subtask reopens it. State persists across restarts.
+- **Sticky notes**: quick, unstructured notes; long content or line breaks show an expand button.
+- **System reminders**: right-click an empty area to add a countdown card that rings, pulses, and closes itself, and keeps working even when the main application is closed.
 
 <p align="center">
-  <img src="images/English-PlanPage-v13.png" alt="Task dashboard" width="720" />
+  <img src="images/English-PlanPage-v13.png" alt="Task board" width="720" />
 </p>
 
 <p align="center">
@@ -126,212 +129,190 @@ A lightweight productivity board that combines to-do lists, sticky notes, and ti
 
 ## Desktop Sticky Notes
 
-Send any note or todo card to your desktop with one click. A dedicated lightweight host process (**StickNoteHost**) keeps notes visible even when the main app is closed:
+Send any note or todo card to the desktop with one click. A small standalone process (**StickNoteHost**) keeps notes visible even after the main application closes.
 
-- **Drag & resize** — unlock a note to move it and resize it from any edge
-- **Lock & pin** — fix position, stay on top, survive Win+D
-- **Color palette** — a self-contained 24-color palette with per-note color and size persistence, and context menus that follow the main app
-- **Theme & language sync** — notes follow the app's theme and language instantly
-- **Edit on desktop** — right-click a note and Novara opens its editor automatically
-- **Bidirectional todo sync** — checking a todo on the desktop writes back to the main app, which stays the single source of truth
+- **Drag and resize**: unlock a note to move it and resize it from any edge
+- **Lock and pin**: fix the position, keep it on top, and survive Win+D
+- **Card colors**: a self-contained 24-color palette, with color and size persisted per card and context menus that match the main application
+- **Theme and language sync**: notes follow the application's theme and language immediately
+- **Edit from the desktop**: right-click a note and Novara opens the matching editor
+- **Two-way todo sync**: checking a todo on the desktop writes back to the main application, which remains the single source of truth
 
 <p align="center">
-  <img src="images/DesktopCard-v13.png" alt="Desktop sticky note" width="560" />
+  <img src="images/DesktopCard-v13.png" alt="Desktop sticky note" width="720" />
 </p>
 
 ## Records
 
-A full-featured long-form platform that hosts two formats in one page:
+One page with two long-form formats:
 
-- **HTML diary** — a rich-text editor (WebView2 + Tiptap) with bold, italic, underline, colors, images, and links; floating capsule toolbar, image drag-resize, auto-save, and double HTML sanitization against XSS
-- **Markdown document** — a source / preview split editor (WebView2 + markdown-it) with real-time preview, ideal for project notes, meeting minutes, and knowledge-base pages
-- **Import Markdown** — pull in existing `.md` files so both you and an AI agent can read and edit them
+- **HTML diary**: a rich-text editor (WebView2 and Tiptap) with bold, italic, underline, colors, images, and links, plus a floating capsule toolbar, drag-to-resize images, autosave, and double HTML sanitization against XSS
+- **Markdown document**: a source and preview editor (WebView2 and markdown-it) with live preview, suited to project notes, meeting minutes, and knowledge-base pages
+- **Markdown import**: bring existing `.md` files in so both you and an AI assistant can read and edit them
 
-A filter bar (mixed / diary / documents) and per-card format badges keep everything organized. Titles are rendered as plain text and limited to 120 characters.
+A filter bar (mixed, diary, documents) and per-card format badges keep the list organized. Titles are rendered as plain text and limited to 120 characters.
 
 <p align="center">
   <img src="images/English-RecordPage-v13.png" alt="Records list" width="720" />
 </p>
 
 <p align="center">
-  <img src="images/HtmlEditor-v13.png" alt="Rich text HTML editor" width="420" />
-  <img src="images/Markdown Editor - Split Preview Mode-v13.png" alt="Markdown editor split preview" width="420" />
+  <img src="images/HtmlEditor-v13.png" alt="Rich text HTML editor" width="720" />
+  <img src="images/Markdown Editor - Split Preview Mode-v13.png" alt="Markdown editor split preview" width="720" />
 </p>
 
-## Novara Space & Time Capsules
+## Novara Space and Time Capsules
 
-A separate, password-protected place inside Novara — opt-in, local-only, and sealed off from everything else.
+A separate, password-protected space inside Novara. It is opt-in, local-only, and sealed off from everything else.
 
-- **A separate space, a separate password** — open it from the hamburger menu. It has its own password, its own five-attempt lockout, and can be entered directly from the lock screen with the space password when the privacy lock is on
-- **Seal, don't copy** — dropping a file or folder moves it into the space: the original leaves its location (not through the recycle bin) and is stored as an encrypted container that can never be previewed or edited while sealed
-- **Take it back, verified** — taking something out writes it to the location you choose, verifies the whole file, and only then removes the sealed copy; name conflicts never overwrite, and folders return as folders or as an archive
-- **Time capsules** — seal something until a chosen future moment, from one minute to forty years. Capsules show “locked” or “expired”, expired ones rise to the top, and expiry is evaluated on entry rather than by background polling; clock rollbacks are detected
-- **Sealed from everything else** — Space content is not searched, not synced, not exposed to MCP, not included in snapshots or the recycle bin, and survives library reset and corruption rebuild. Export it deliberately as a standalone `.novabundle`, protected by the space password
+- **Its own space, its own password**: open it from the hamburger menu. It has a separate password and its own five-attempt lockout, and with the privacy lock enabled it can be entered directly from the lock screen with the space password
+- **Sealing is moving, not copying**: dropping a file or folder moves it into the space, so the original leaves its location and is stored as an encrypted container that cannot be previewed or edited while sealed
+- **Taking items back is verified**: taking something out writes it to the location you choose, verifies the whole file, and only then removes the sealed copy; name conflicts never overwrite, and folders come back as folders or as an archive
+- **Time capsules**: seal something until a chosen moment between one minute and forty years away. Capsules show whether they are locked or expired, expired ones rise to the top, and expiry is evaluated when you enter the space rather than by background polling; clock rollbacks are detected
+- **Isolated from every other outlet**: space content is not searched, not synced, not exposed to MCP, not included in snapshots, and not affected by library resets or corruption rebuilds. To take it elsewhere, export a standalone `.novabundle` protected by the space password
 
 <p align="center">
   <img src="images/English-Private%20Space-v13.png" alt="Novara Space" width="720" />
   <img src="images/English-Time%20Capsule-v13.png" alt="Time capsules" width="720" />
 </p>
-<p align="center">
-  <img src="images/English-Space%20Settings-v13.png" alt="Space settings" width="420" />
-  <img src="images/English-Novara%20Space%20Unlock%20Page-v13.png" alt="Novara Space unlock page" width="420" />
-</p>
-
-## Novara Snapshot
-
-The first step of the connected era. Export your entire database — memos, paths, todos, notes, records, your choice — as **one self-contained encrypted HTML file**, and read it anywhere:
-
-- **Open anywhere** — double-click the file, or host it on your own NAS / server / any static hosting; the viewer, the decryption, and the data all live inside that one file
-- **End-to-end encryption** — the same `.novaenc` AES-256-GCM container as encrypted backups (PBKDF2-SHA256, 3,000,000 iterations); every export requires a password and produces the same encrypted container, whether or not your local vault is encrypted
-- **Your password, your only key** — the password is never stored, never sent, and cannot be recovered; a locked snapshot is just noise to anyone holding the file
-- **Read-only by design** — masked fields with tap-to-reveal, one-tap copy, and live TOTP codes computed locally in the browser; nothing edits, nothing uploads, nothing persists (refresh and the plaintext is gone from memory)
-- **Data-as-of, honestly** — the viewer shows exactly when the snapshot was taken; update by re-exporting
-- **Space stays behind** — Novara Space content is never part of a snapshot; export it deliberately as a standalone `.novabundle`
-
-Host it for yourself, or send the file to someone you trust — file and password travel separately.
-
-<p align="center">
-  <img src="images/Snapshot-PC-v13.png" alt="Snapshot viewer on desktop" width="720" />
-</p>
-<p align="center">
-  <img src="images/Snapshot-MB-v13.png" alt="Snapshot viewer on mobile" width="300" />
-  <img src="images/Snapshot-UnlockPage-PC-v13.png" alt="Snapshot unlock page on desktop" width="420" />
-</p>
-
-## Cross-Device Sync
-
-Sync keeps one encrypted state converging across your devices — and it is built so the server can never read it.
-
-- **Your server, your rules** — run `NovaraSync` on your own PC, NAS or VPS; it stores versioned ciphertext with a space / device / version index, and holds no key, no user accounts and no telemetry
-- **Pairing** — the server prints a space id and an enrollment secret exactly once; you enter those plus its URL on each device. The space key is generated on the first device and never reaches the server
-- **The PC stays the authority** — your local database is always the source of truth; wipe the server and one push from your PC restores it
-- **HTTPS by design** — the browser side needs a secure context, so the deployment guide recommends a TLS-terminating reverse proxy (Caddy, with automatic certificates) or a private network link
-- **Conflicts, stated honestly** — when two devices change the same version the later write wins, and the earlier version is kept as a conflict copy so nothing disappears silently
-- **Devices and history** — the device center lists paired devices with trust state and last sync, revokes a device or resets its token, and every sync event lands in a local audit log
-- **Offline never degrades** — sync is an enhancement, not a dependency
-- **Space stays local** — Novara Space is never synced; it is a local-only store with its own password
-
-## Workspaces
-
-Sometimes one flat list isn't enough, but folders are overkill. A **workspace** is a virtual filter that spans memos, paths, todos, notes, and records at once: create a space for a project, assign cards to it, and switching spaces reshapes every list. Cards never move between "folders" — the database stays flat — so a card can belong to your workflow without being locked into it.
-
-## Global Search
-
-Press **Ctrl+K** anywhere to search memos, paths, todos, notes, and records in one aggregated list. Search is **indexed** for speed and supports **fuzzy matching** (subsequence matching, e.g. "memo" hits "memorandum"), with title hits ranked first. Click a result to jump straight to the item — Novara navigates, scrolls the target into view, and pulses it with a brand-colored flash.
-
-Ctrl+K doubles as a **command palette**: type `>` and the same box runs commands — create a memo / todo / note / diary, open the recycle bin or settings, lock the vault now.
-
-<p align="center">
-  <img src="images/Search%20Page-v13.png" alt="Global search" width="720" />
-  <img src="images/English-Search%20Page-Command%20Tools-v13.png" alt="Command palette tools" width="720" />
-</p>
-
-## Recycle Bin
-
-Deleted cards are never lost instantly — they move to a **Recycle Bin** with a **7-day auto-purge**, recoverable for a week before permanent removal on the next startup. Supports restore, permanent delete (red double-confirmation), clear all, and a mixed chronological list. Recycled data is excluded from exports.
-
-<p align="center">
-  <img src="images/RecycleBin-v13.png" alt="Recycle bin" width="720" />
-</p>
 
 ## MCP Agent Interface
 
-Novara exposes a native **MCP server** (Model Context Protocol) so any AI agent — Claude, coding assistants, or custom agents — can work with your knowledge base as a first-class client. It ships as a separate **`NovaraMCP.exe`** that speaks stdio JSON-RPC 2.0 and forwards every call to the running Novara app (the single data authority).
+Novara includes a native **MCP server** (Model Context Protocol), so any AI assistant, whether Claude, a coding assistant, or a custom agent, can work with your knowledge base as a first-class client. It ships as a separate **`NovaraMCP.exe`** that speaks stdio JSON-RPC 2.0 and forwards every call to the running Novara application, which remains the single data authority.
 
-**16 tools** across five data types (`memo` / `todo` / `note` / `diary` / `path`):
+**16 tools** cover five data types (`memo`, `todo`, `note`, `diary`, `path`):
 
 - `create_memo` · `create_todo` · `create_note` · `create_diary` · `create_path`
 - `update_memo` · `update_todo` · `update_note` · `update_diary` · `update_path`
 - `delete_item` · `restore_item` · `list_items` · `read_item` · `search_items`
 - `get_auth_status`
 
-Novara Space is deliberately **not exposed** through MCP: sealed items are outside the agent surface entirely.
+Novara Space is deliberately **not exposed** through MCP: sealed items stay entirely outside an agent's reach.
 
-**Security model** (enabled in Settings → MCP card):
+**Security model** (enabled from the MCP card in Settings):
 
-- **Off by default** — you opt in, then copy a token
-- **Token auth** — fixed-time comparison; passed via `NOVARA_MCP_TOKEN` or `--token`
-- **Unlock gate** — the database must be unlocked; a locked/encrypted store refuses every request
-- **Per-client approval & permissions** — the first connection from any process requires your explicit approval, and each approved client gets its own read / create / update / delete matrix across the five data types. New clients start read-only everywhere except memos — the credential vault is the last thing an agent should touch, so it is the first thing that's held back
-- **Deletion master switch** — deleting requires both the client's own permission bit and a global toggle
-- **Audit log** — every call (allowed, redacted, or denied) is recorded locally. You always know what your AI has accessed
-- **Sensitive-field redaction** — password/key/token fields read back as `****`, are excluded from search, and cannot be smuggled out by renaming their labels
+- **Off by default**: you turn it on and then copy a token
+- **Token authentication**: fixed-time comparison, passed through `NOVARA_MCP_TOKEN` or `--token`
+- **Unlock gate**: the database must be unlocked; a locked or encrypted store refuses every request
+- **Per-client approval and permissions**: the first connection from any process requires your explicit approval, and each approved client gets its own read, create, update, and delete matrix across the five data types. New clients are read-only everywhere except memos, because the credential vault is the last thing an agent should touch
+- **Deletion master switch**: deleting requires both the client's own permission bit and the global switch
+- **Audit log**: every call, whether allowed, redacted, or denied, is written to a local log, so you always know what your AI has accessed
+- **Sensitive-field redaction**: password, key, and token fields read back as `****`, are excluded from search, and cannot be exposed by renaming their labels
 
 See [`docs/MCP.md`](docs/MCP.md) for the full tool reference and client configuration.
 
-The private-space container format is public, with frozen vectors and a standalone reader: [`docs/seal-container-format.md`](docs/seal-container-format.md) and [`docs/seal_reference_reader.py`](docs/seal_reference_reader.py).
+The private-space container format is public, with frozen vectors and a standalone reference implementation: [`docs/seal-container-format.md`](docs/seal-container-format.md) and [`docs/seal_reference_reader.py`](docs/seal_reference_reader.py).
 
-## Five-Language UI
+## Novara Snapshot
 
-Novara ships with **five complete interface languages** — 简体中文, 繁體中文, English, 한국어, and 日本語 — plus a **Follow System** option. Switching restarts the app fully translated; your data stays language-independent.
+Export your entire database (memos, paths, todos, notes, and records, whichever you choose) as **one self-contained encrypted HTML file** that can be read anywhere:
+
+- **Open it anywhere**: double-click the file, or host it on your own NAS, server, or any static hosting; the viewer, the decryption, and the data all live inside that single file
+- **End-to-end encryption**: the same `.novaenc` AES-256-GCM container used by encrypted backups (PBKDF2-SHA256, 3,000,000 iterations); every export asks for a password and produces the same kind of container, whether or not your local database is encrypted
+- **The password is the only key**: it is never stored, never sent, and cannot be recovered; to anyone holding the file, a locked snapshot is just noise
+- **Read-only by design**: fields are masked by default with tap-to-reveal, one-click copy, and TOTP codes computed locally in the browser; nothing can be edited, nothing is uploaded, and nothing persists, so a refresh clears the plaintext from memory
+- **Honest as-of date**: the viewer states exactly when the snapshot was taken, and updating the data means exporting again
+- **Space stays behind**: Novara Space content never enters a snapshot; export it separately as a `.novabundle`
+
+Host it yourself, or send it to someone you trust. The file and the password travel separately.
+
+<p align="center">
+  <img src="images/Snapshot-PC-v13.png" alt="Snapshot viewer on desktop" width="720" />
+</p>
+
+## Cross-Device Sync
+
+Sync keeps one encrypted state converging across your devices, and it is designed so the server can never read it.
+
+- **Your server, your rules**: run `NovaraSync` on your own PC, NAS, or VPS; it stores versioned ciphertext with a space, device, and version index, and holds no keys, no user accounts, and no telemetry
+- **Pairing**: the server prints a space id and an enrollment secret exactly once; you enter them plus the server URL on each device. The space key is generated on the first device and never reaches the server
+- **The PC stays authoritative**: the local database is always the source of truth, and if the server is wiped, one push from your PC restores it
+- **HTTPS is a built-in requirement**: the browser side needs a secure context, so the deployment guide recommends a TLS-terminating reverse proxy (Caddy, with automatic certificates) or a private network link
+- **Conflicts are reported honestly**: when two devices change the same version, the later write wins and the earlier version is kept as a conflict copy, so nothing disappears silently
+- **Devices and history**: the device center lists paired devices with their trust state and last sync, and can revoke a device or reset its token; every sync event is written to a local audit log
+- **Offline never degrades**: sync is an enhancement, not a dependency
+- **Space stays local**: Novara Space is never synced; it is local-only storage with its own password
+
+## Workspaces
+
+Sometimes one flat list is not enough, but folders are too heavy. A **workspace** is a virtual filter that spans memos, paths, todos, notes, and records at once: create one for a project, assign cards to it, and switching workspaces reshapes every list. Cards never move between folders and the database stays flat, so a card can join your workflow without being locked into it.
+
+## Global Search
+
+Press **Ctrl+K** anywhere to search memos, paths, todos, notes, and records in one aggregated list. Search is **indexed** for speed and supports **fuzzy matching** (subsequence matching, so "memo" also finds "memorandum"), with title matches ranked first. Clicking a result jumps straight to the item, switching pages, scrolling it into view, and marking it with a brand-colored pulse.
+
+Ctrl+K is also the **command palette**: type `>` and the same box switches to command mode for creating a memo, todo, note, or diary, opening settings, or locking immediately.
+
+<p align="center">
+  <img src="images/Search%20Page-v13.png" alt="Global search" width="720" />
+</p>
 
 ## Theme System
 
-Light, Dark, and Follow System themes with a unified brand-button system (primary blue / ghost outline / destructive red) consistent across every dialog. Since 9.0, four paper palettes — Cream, Almond, Kraft, and Newsprint — recolor the entire app, editors and desktop sticky notes included, and new installs start on Almond. Brand accents adapt to the theme as well: dark and light keep the classic brand blue, while each paper theme carries its own softened palette color.
+Light, Dark, and Follow System themes share one brand-button system (primary blue, ghost outline, destructive red) that stays consistent across every dialog. Four paper themes (Cream, Almond, Kraft, and Newsprint) recolor the entire application, including editors and desktop sticky notes, and new installs start on Almond. Brand accents follow the theme as well: Dark and Light keep the classic brand blue, while each paper theme uses its own softened color.
 
 <p align="center">
   <img src="images/Light%20Mode-v13.png" alt="Light theme" width="420" />
   <img src="images/Dark%20Mode-v13.png" alt="Dark theme" width="420" />
-</p>
-<p align="center">
   <img src="images/Paper・Cream-v13.png" alt="Paper theme - Cream" width="420" />
   <img src="images/Paper・Almond-v13.png" alt="Paper theme - Almond" width="420" />
-</p>
-<p align="center">
   <img src="images/Paper・Kraft-v13.png" alt="Paper theme - Kraft" width="420" />
   <img src="images/Paper・Newsprint-v13.png" alt="Paper theme - Newsprint" width="420" />
 </p>
 
-## Settings, Tools & Data Overview
+## Five-Language Interface
 
-- **Settings** — every switch in one place: themes (dark, light, paper), the animation toggle, autostart, the privacy lock with Windows Hello and auto-lock, MCP permissions, and the in-app update checker
-- **Tools** — the data-overview health card, MCP, sync, snapshots, backup and archive tools
-- **Data overview** — encryption status, latest backup, snapshot count, file integrity, and orphan references at a glance
+Novara ships with **five complete interface languages** (简体中文, 繁體中文, English, 한국어, and 日本語) plus a Follow System option. Switching languages restarts the application fully translated, and your data stays language-independent.
+
+## Settings, Tools, and Data Overview
+
+- **Settings**: every switch in one place, including themes (dark, light, paper), the animation toggle, autostart, the privacy lock with Windows Hello and automatic locking, MCP permissions, and the in-app update check
+- **Tools**: the data-overview health card, MCP, sync, snapshots, and backup and archive tools
+- **Data overview**: encryption status, the latest backup, snapshot count, file integrity, and orphaned references at a glance
 
 <p align="center">
   <img src="images/English-Settings-v13.png" alt="Settings page" width="420" />
   <img src="images/English-Tools-v13.png" alt="Tools page" width="420" />
 </p>
 
-## Data Import & Export
+## Data Import and Export
 
-Your data moves with you, freely and without vendor lock-in:
+Your data stays portable, with no vendor lock-in:
 
-- **Encrypted backups** — export an authenticated `.novaenc` container protected by a separate backup password; plaintext exports warn when your vault is encrypted
-- **Native backup** — plaintext `.novabak` export with a SHA-256 integrity header (older MD5-headered files still import); path entries excluded by default for new-machine migration
-- **CSV import/export** — auto-detects Novara, KeePass, Bitwarden, and the Firefox / Chrome / 1Password / Proton Pass dialects for migrating credentials
-- **PDF / HTML collection** — export all records as a printable HTML or PDF collection
-- **Markdown export** — per-entry Markdown, with or without images
-- **Rolling auto-backup** — up to 10 local snapshots you can restore from
+- **Encrypted backup**: export a `.novaenc` authenticated container protected by a separate backup password; when the database is encrypted, plaintext export shows a clear warning
+- **Native backup**: plaintext `.novabak` export with a SHA-256 integrity header (older MD5 headers still import); path entries are excluded by default for migration to a new machine
+- **CSV import and export**: recognizes Novara, KeePass, Bitwarden, and the Firefox, Chrome, 1Password, and Proton Pass dialects, which makes moving credentials straightforward
+- **PDF and HTML collection**: export all records as a printable HTML or PDF collection
+- **Markdown export**: per-entry Markdown, with or without images
+- **Rolling autosave backups**: up to 10 recoverable local snapshots
+
+## Startup, Tray, and System Integration
+
+- **Start with Windows**: the workspace is ready when you sign in
+- **System tray mode**: keep Novara running quietly in the background
+- **Quick capture**: press Ctrl+Shift+N anywhere to open a small input box and dispatch the text to a memo, todo, or sticky note
+- **Global context menu**: add any file or folder to the launcher from Explorer, or open Novara from the desktop
+- **Desktop reminders**: countdown cards keep working after the main application is closed
+
+## Data and Privacy at a Glance
+
+- **Local-first**: everything stays on your machine, with no cloud, no telemetry, and no account
+- **Authenticated encryption**: AES-256-GCM with PBKDF2 key derivation (3,000,000 iterations)
+- **Servers see only ciphertext**: anything that leaves your machine is encrypted first, and a server only stores or relays ciphertext
+- **Sync that you host**: cross-device sync runs on your own server, which holds no keys and can be rebuilt from your PC at any time
+- **Portable single file**: `data.novadb` holds every data partition, and an optional password protects the whole database
+- **Health checks**: encryption status, the latest backup, snapshot count, file integrity, and orphaned references at a glance
+- **A sealed space**: optional Novara Space with its own password, local-only, and excluded from sync, snapshots, MCP, and the recycle bin
+- **Agent-ready without leaks**: the MCP interface never sends your data anywhere on its own
 
 ## Beyond Windows
 
-Cross-platform development is on the roadmap: ports to iOS, macOS, Linux and Android are planned and under development, expected to be completed within a few months. No release dates are promised until the builds pass the same verification bar as the Windows release. If you want to be notified when a cross-platform build ships, email **owner@novara.xin** with the subject line `[Cross-platform]` and we will add you to the announcement list.
+Cross-platform development is on the roadmap: ports to iOS, macOS, Linux, and Android are in development and expected to be completed within a few months. No release dates are promised until the builds pass the same verification bar as the Windows release. To be notified when a cross-platform build ships, email **aura@novara.xin** with the subject line `[Cross-platform]` and we will add you to the announcement list.
 
-## Startup, Tray & System Integration
+## Privacy and Security
 
-- **Auto-start with Windows** — your workspace is ready when you log in
-- **System tray mode** — keep Novara running silently in the background
-- **Quick Capture** — Ctrl+Shift+N from anywhere: a small overlay takes the text and dispatches it to a memo, todo, or note
-- **Global right-click menu** — add any folder/file to path backups from Explorer, or open Novara from the desktop
-- **Desktop reminders** — countdown cards keep working even when the app is closed
-
-## Data & Privacy at a Glance
-
-- **Local-first**: everything stays on your machine — no cloud, no telemetry, no account
-- **Authenticated encryption**: AES-256-GCM with PBKDF2 key derivation (3,000,000 iterations since format v3)
-- **Ciphertext-only servers**: in the connected era, anything that leaves your machine is encrypted first — a server only ever stores or relays ciphertext
-- **Sync you host**: cross-device sync runs through your own server, which holds no keys and can be rebuilt from your PC at any time
-- **Portable single file**: `data.novadb` holds all seven partitions; optional password protects the whole database
-- **Health check**: encryption status, latest backup, snapshot count, file integrity, and orphan references at a glance
-- **Recoverable deletes**: the recycle bin gives you a week before anything is truly gone
-- **A sealed space**: optional Novara Space with its own password — local-only, excluded from sync, snapshots, MCP and the recycle bin
-- **Agent-ready without data leaks**: the MCP interface never sends your data anywhere by itself
-
-## Privacy & Security
-
-- **Privacy Policy** — [English](PRIVACY.md) · [简体中文](PRIVACY.zh-CN.md)
-- **Security Policy** — [English](SECURITY.md) · [简体中文](SECURITY.zh-CN.md)
+- **Privacy Policy**: [English](PRIVACY.md) · [简体中文](PRIVACY.zh-CN.md)
+- **Security Policy**: [English](SECURITY.md) · [简体中文](SECURITY.zh-CN.md)
 
 ## Code signing policy
 
@@ -343,4 +324,4 @@ Novara is released under the [MIT License](LICENSE.md).
 
 ---
 
-Novara is free to use and designed to stay that way. For the latest releases and the official guide, visit **novara.xin**.
+Novara is free to use and will stay that way. For the latest release and the official guide, visit **novara.xin**.

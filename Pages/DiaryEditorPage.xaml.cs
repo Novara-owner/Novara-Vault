@@ -12,6 +12,8 @@ using Windows.Storage;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Web;
+using System.Net;
+using System.Net.Sockets;
 using AngleSharp.Html.Parser;
 using DomNode = AngleSharp.Dom.INode;
 using DomElement = AngleSharp.Dom.IElement;
@@ -60,6 +62,9 @@ public sealed partial class DiaryEditorPage : Page
 
     private const long MaxDiaryImageBytes = 8L * 1024 * 1024;
     private long _currentImageBytes;
+    private const long MaxRemoteImageBytes = 8L * 1024 * 1024;
+    private int _remoteImageGen;
+    private static readonly System.Net.Http.HttpClient RemoteImageClient = CreateRemoteImageClient();
 
 
 
@@ -72,7 +77,7 @@ public sealed partial class DiaryEditorPage : Page
 
 
     private const string EditorHtmlTemplate = @"<!DOCTYPE html>
-<html style='background:{0}'><head><meta charset='utf-8'><meta http-equiv='Content-Security-Policy' content=""default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; connect-src 'none'; base-uri 'none'; form-action 'none'""><style>
+<html style='background:{0}'><head><meta charset='utf-8'><meta name='referrer' content='no-referrer'><meta http-equiv='Content-Security-Policy' content=""default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'""><style>
 *{{margin:0;padding:0;box-sizing:border-box}}
 html,body{{background:{0};font-family:'Segoe UI',sans-serif;color:{1}}}
 body{{overflow-y:auto;color:{1};padding-bottom:80px}}
@@ -96,7 +101,10 @@ body::-webkit-scrollbar{{width:4px;height:4px}}body::-webkit-scrollbar-track{{ba
 #body .ProseMirror hr{{border:none;border-top:1px solid {3};margin:16px 0}}
 #body .ProseMirror a{{color:{12};text-decoration:underline;cursor:pointer}}
 img{{max-width:100%;height:auto;display:block;margin:4px 0}}
-img[src^='http:']{{opacity:.3;outline:1px dashed #999}}
+.remote-img-blocked{{pointer-events:auto;border:1px dashed {5};border-radius:8px;padding:10px 12px;margin:4px 0;color:{1};font-size:12px;text-align:left}}
+.remote-img-blocked .rib-title{{opacity:.85}}
+.remote-img-blocked .rib-actions{{margin-top:4px}}
+.remote-img-blocked .rib-actions a{{color:{12};text-decoration:underline;margin-right:12px;cursor:pointer}}
 .resizable-image-outer{{pointer-events:none}}
 .resizable-image-wrapper{{pointer-events:auto}}
 </style></head><body>
@@ -108,6 +116,11 @@ img[src^='http:']{{opacity:.3;outline:1px dashed #999}}
 var tel=document.getElementById('title');
 var bel=document.getElementById('body');
 var unlinkLabel='{9}';
+var remoteBlockedLabel='{13}';
+var remoteLoadLabel='{14}';
+var remoteOpenLabel='{15}';
+var remoteCopyLabel='{16}';
+var _allowedRemoteData={{}};
 var T=window.NovaraTiptap;
 var editor=new T.Editor({{
   element:bel,
@@ -126,7 +139,7 @@ var editor=new T.Editor({{
 }});
 function notifyFormatState(){{window.chrome.webview.postMessage(JSON.stringify({{action:'formatState',bold:editor.isActive('bold'),italic:editor.isActive('italic'),underline:editor.isActive('underline')}}))}}
 function updPh(){{var b=document.getElementById('body');if(editor.isEmpty)b.classList.add('ph');else b.classList.remove('ph')}}
-editor.on('update',function(){{updPh()}});editor.on('create',function(){{updPh()}});
+editor.on('update',function(){{updPh();if(window.__mdLoading!==true)decorateRemoteImages()}});editor.on('create',function(){{updPh()}});
 function execBold(){{editor.chain().focus().toggleBold().run();notifyFormatState()}}
 function execItalic(){{editor.chain().focus().toggleItalic().run();notifyFormatState()}}
 function execUnderline(){{editor.chain().focus().toggleUnderline().run();notifyFormatState()}}
@@ -142,12 +155,21 @@ var _imgRx=null;
 function imgBegin(name,mime,total){{_imgRx={{name:name,mime:mime,total:total,parts:[],got:0}}}}
 function imgChunk(i,data){{if(_imgRx){{_imgRx.parts[i]=data;_imgRx.got++}}}}
 function imgEnd(keepSelected){{var r=_imgRx;if(!r)return;_imgRx=null;if(r.got!==r.total)return;insertImage(r.parts.join(''),r.name,r.mime,keepSelected)}}
+var _remRx=null;
+function remBegin(url,total){{_remRx={{url:url,total:total,parts:[],got:0}}}}
+function remChunk(i,data){{if(_remRx){{_remRx.parts[i]=data;_remRx.got++}}}}
+function remEnd(){{var r=_remRx;if(!r)return;_remRx=null;if(r.got!==r.total)return;_allowedRemoteData[r.url]=r.parts.join('');decorateRemoteImages()}}
 function clearImageSelection(){{try{{var s=editor.state.selection;if(s&&s.node)editor.commands.setTextSelection(Math.min(s.to,editor.state.doc.content.size))}}catch(err){{}}}}
-function setAll(ht,hb){{tel.textContent=ht||'';window.__mdLoading=true;editor.commands.setContent(hb||'');window.__mdLoading=false;updateTitleSpacing();updPh();clearImageSelection();var n=document.querySelectorAll(""img[src^='http:']"").length;if(n>0)window.chrome.webview.postMessage(JSON.stringify({{action:'httpImgBlocked',count:n}}))}}
+function setAll(ht,hb){{tel.textContent=ht||'';window.__mdLoading=true;editor.commands.setContent(hb||'');window.__mdLoading=false;updateTitleSpacing();updPh();clearImageSelection();_allowedRemoteData={{}};_remRx=null;decorateRemoteImages();notifyRemoteImgBlocked()}}
+function isRemoteSrc(s){{s=(s||'').trim().toLowerCase();return s.indexOf('http://')===0||s.indexOf('https://')===0||s.indexOf('/'+'/')===0}}
+function remoteHostOf(u){{try{{var s=(u||'').trim();if(s.indexOf('/'+'/')===0)s='https:'+s;return new URL(s).host||''}}catch(e){{return ''}}}}
+function escHtml(s){{return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/""/g,'&quot;')}}
+function notifyRemoteImgBlocked(){{var imgs=document.querySelectorAll('#body img');var n=0;for(var i=0;i<imgs.length;i++){{var s=imgs[i].getAttribute('src')||'';if(isRemoteSrc(s)&&!_allowedRemoteData[s])n++}}if(n>0)window.chrome.webview.postMessage(JSON.stringify({{action:'remoteImgBlocked',count:n}}))}}
+function decorateRemoteImages(){{var imgs=document.querySelectorAll('#body img');for(var i=0;i<imgs.length;i++){{var img=imgs[i];var src=img.getAttribute('src')||'';if(!isRemoteSrc(src))continue;var outer=img.closest('.resizable-image-outer');if(!outer)continue;var wrap=outer.querySelector('.resizable-image-wrapper');if(!wrap)continue;var data=_allowedRemoteData[src];var ph=outer.querySelector('.remote-img-blocked');if(data){{if(img.getAttribute('src')!==data)img.setAttribute('src',data);img.setAttribute('data-remote-loaded','1');if(wrap.style.display==='none')wrap.style.display='inline-block';if(ph&&ph.parentNode)ph.parentNode.removeChild(ph);}}else{{if(img.hasAttribute('data-remote-loaded'))img.removeAttribute('data-remote-loaded');if(wrap.style.display!=='none')wrap.style.display='none';if(ph)continue;ph=document.createElement('div');ph.className='remote-img-blocked';ph.setAttribute('contenteditable','false');ph.setAttribute('data-src',src);var h=remoteHostOf(src);ph.innerHTML='<div class=\'rib-title\'>'+escHtml(remoteBlockedLabel+(h?' · '+h:''))+'</div><div class=\'rib-actions\'><a href=\'#\' data-rib-load=\'1\'>'+remoteLoadLabel+'</a><a href=\'#\' data-rib-open=\'1\'>'+remoteOpenLabel+'</a><a href=\'#\' data-rib-copy=\'1\'>'+remoteCopyLabel+'</a></div>';outer.appendChild(ph)}}}}}}
 function updateTitleSpacing(){{var t=tel.textContent||'';var sp='0.18em';for(var i=0;i<t.length;i++){{var c=t.charCodeAt(i);if((c>=65&&c<=90)||(c>=97&&c<=122)||(c>=0xAC00&&c<=0xD7AF)||(c>=0x1100&&c<=0x11FF)||(c>=0x3040&&c<=0x30FF)){{sp='0';break}}}}tel.style.letterSpacing=sp}}
 tel.addEventListener('input',function(){{updateTitleSpacing();window.chrome.webview.postMessage(JSON.stringify({{action:'userEdited'}}))}});
 function getTitle(){{return tel.innerHTML}}function getBody(){{return editor.getHTML()}}
-bel.addEventListener('click',function(e){{var a=e.target&&e.target.closest?e.target.closest('a'):null;if(a){{e.preventDefault();var href=a.getAttribute('href');if(href)window.chrome.webview.postMessage(JSON.stringify({{action:'openLink',url:href}}))}}}});
+bel.addEventListener('click',function(e){{var el=e.target&&e.target.closest?e.target.closest('[data-rib-load],[data-rib-open],[data-rib-copy]'):null;if(el){{e.preventDefault();e.stopPropagation();var card=el.closest('.remote-img-blocked');var u=card?card.getAttribute('data-src'):'';if(!u)return;window.chrome.webview.postMessage(JSON.stringify({{action:el.hasAttribute('data-rib-load')?'loadRemoteImage':(el.hasAttribute('data-rib-copy')?'copyLink':'openLink'),url:u}}));return}}var a=e.target&&e.target.closest?e.target.closest('a'):null;if(a){{e.preventDefault();var href=a.getAttribute('href');if(href)window.chrome.webview.postMessage(JSON.stringify({{action:'openLink',url:href}}))}}}});
 bel.addEventListener('input',function(){{window.chrome.webview.postMessage(JSON.stringify({{action:'userEdited'}}))}});
 var ctxMenu=document.createElement('div');
 ctxMenu.style.cssText='position:fixed;z-index:9999;background:{10};border:1px solid {3};border-radius:8px;padding:4px 0;box-shadow:0 4px 16px rgba(0,0,0,0.3);display:none;';
@@ -163,7 +185,7 @@ function showCtx(x,y){{ctxMenu.style.left=x+'px';ctxMenu.style.top=y+'px';ctxMen
 function hideCtx(){{ctxMenu.style.display='none'}}
 bel.addEventListener('contextmenu',function(e){{var a=e.target&&e.target.closest?e.target.closest('a'):null;if(a){{e.preventDefault();showCtx(e.clientX,e.clientY)}}else{{hideCtx()}}}});
 document.addEventListener('click',function(e){{if(!ctxMenu.contains(e.target))hideCtx()}});
-window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.parse(e.data);switch(m.action){{case'setAll':setAll(m.title||'',m.body||'');break;case'insertImage':insertImage(m.base64,m.filename,m.mime,m.keepSelected);break;case'insertImageBegin':imgBegin(m.filename,m.mime,m.total);break;case'insertImageChunk':imgChunk(m.index,m.data);break;case'insertImageEnd':imgEnd(m.keepSelected);break;case'execBold':execBold();break;case'execItalic':execItalic();break;case'execUnderline':execUnderline();break;case'execForeColor':execForeColor(m.color);break;case'execClear':execClear();break;case'execUndo':execUndo();break;case'execRedo':execRedo();break;case'execAlign':execAlign(m.align);break;case'execCodeBlock':execCodeBlock();break;case'execHorizontalRule':execHorizontalRule();break;}}}}catch(err){{}}}});
+window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.parse(e.data);switch(m.action){{case'setAll':setAll(m.title||'',m.body||'');break;case'insertImage':insertImage(m.base64,m.filename,m.mime,m.keepSelected);break;case'insertImageBegin':imgBegin(m.filename,m.mime,m.total);break;case'insertImageChunk':imgChunk(m.index,m.data);break;case'insertImageEnd':imgEnd(m.keepSelected);break;case'allowRemoteImage':if(m.url&&m.dataUri){{_allowedRemoteData[m.url]=m.dataUri;decorateRemoteImages()}}break;case'remoteImgBegin':remBegin(m.url,m.total);break;case'remoteImgChunk':remChunk(m.index,m.data);break;case'remoteImgEnd':remEnd();break;case'execBold':execBold();break;case'execItalic':execItalic();break;case'execUnderline':execUnderline();break;case'execForeColor':execForeColor(m.color);break;case'execClear':execClear();break;case'execUndo':execUndo();break;case'execRedo':execRedo();break;case'execAlign':execAlign(m.align);break;case'execCodeBlock':execCodeBlock();break;case'execHorizontalRule':execHorizontalRule();break;}}}}catch(err){{}}}});
 tel.addEventListener('keydown',function(e){{var t=Array.from(tel.textContent.replace(/\s/g,''));if(t.length>=120&&e.key.trim().length===1&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&e.keyCode!==229){{e.preventDefault()}}}});tel.addEventListener('drop',function(e){{if(e.target===tel||tel.contains(e.target))e.preventDefault()}});
 tel.addEventListener('keydown',function(e){{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){{e.preventDefault()}}}});
 tel.addEventListener('paste',function(e){{e.preventDefault();var txt=(e.clipboardData||window.clipboardData).getData('text/plain')||'';var sel=window.getSelection();if(sel&&sel.rangeCount&&tel.contains(sel.anchorNode)){{try{{sel.deleteFromDocument()}}catch(err){{}}}}var t=Array.from(tel.textContent.replace(/\s/g,''));var rem=120-t.length;if(rem<=0)return;var out='',ns=0;var chars=Array.from(txt);for(var i=0;i<chars.length;i++){{var ch=chars[i];out+=ch;if(!/\s/.test(ch)){{ns++;if(ns>=rem)break}}}}document.execCommand('insertText',false,out)}});
@@ -225,7 +247,9 @@ notifyFormatState();
         catch (Exception ex) { Services.CrashLogger.LogNote("EditorBundleMissing", "tiptap: " + ex.Message); bundle = "window.NovaraTiptap={};window.NovaraEditorBundleError='tiptap-missing';"; }
         return string.Format(EditorHtmlTemplate, bg, text, placeholder, sep, selection, scrollbar,
             App.GetString("DiaryEditor_TitlePlaceholder"), App.GetString("DiaryEditor_BodyPlaceholder"),
-            bundle, App.GetString("Menu_Unlink"), menuBg, scrollbarHover, link);
+            bundle, App.GetString("Menu_Unlink"), menuBg, scrollbarHover, link,
+            App.GetString("Memo_HttpImg_Blocked_Card"), App.GetString("Memo_RemoteImg_Load"),
+            App.GetString("Memo_HttpImg_Open"), App.GetString("Memo_HttpImg_Copy"));
     }
 
 
@@ -244,7 +268,7 @@ notifyFormatState();
 
 
     private const string MarkdownHtmlTemplate = @"<!DOCTYPE html>
-<html style='background:{0}'><head><meta charset='utf-8'><meta http-equiv='Content-Security-Policy' content=""default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; connect-src 'none'; base-uri 'none'; form-action 'none'""><style>
+<html style='background:{0}'><head><meta charset='utf-8'><meta name='referrer' content='no-referrer'><meta http-equiv='Content-Security-Policy' content=""default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'""><style>
 *{{margin:0;padding:0;box-sizing:border-box}}
 html,body{{background:{0};font-family:'Segoe UI',sans-serif;color:{1}}}
 body{{overflow-y:auto;color:{1};padding-bottom:80px}}
@@ -301,13 +325,21 @@ var tel=document.getElementById('title');
 var ta=document.getElementById('md-editor');
 var pv=document.getElementById('md-preview');
 var col=document.getElementById('md-split-col');
+var _allowedRemoteData={{}};
 function titleH(){{return tel.offsetHeight}}
-function setMd(t,b){{tel.textContent=t||'';ta.value=b||'';updateTitleSpacing();autoResize();renderPreview();rebuildMirror()}}
+function setMd(t,b){{_allowedRemoteData={{}};_remRx=null;_httpImgBlockedCount=-1;tel.textContent=t||'';ta.value=b||'';updateTitleSpacing();autoResize();renderPreview();rebuildMirror()}}
 function autoResize(){{if(document.body.classList.contains('split')){{var prev=col.scrollTop;ta.style.height='auto';ta.style.height=ta.scrollHeight+'px';if(col.scrollTop!==prev)col.scrollTop=prev;return}}var doc=document.documentElement;var prev=doc.scrollTop;ta.style.height='auto';ta.style.height=ta.scrollHeight+'px';if(doc.scrollTop!==prev)doc.scrollTop=prev}}
 function syncAfterEdit(){{autoResize();markMirrorDirty();if(document.body.classList.contains('split')){{clearTimeout(window._mdSplitT);window._mdSplitT=setTimeout(function(){{rebuildMirror();renderPreview();alignPreview(cursorLine(),true)}},150)}}}}
 function renderPreview(){{
-var bs=splitBlocks(ta.value);var h='';for(var i=0;i<bs.length;i++){{h+='<div class=\'mdb\' data-sl=\''+(bs[i].s+1)+'\' data-lines=\''+bs[i].t.split('\n').length+'\'>'+window.NovaraMd.render(bs[i].t)+'</div>'}}pv.innerHTML=h||'<div class=\'mdb\' data-sl=\'1\' data-lines=\'1\'></div>';blockHttpImages(pv)}}
-function blockHttpImages(root){{var n=0;var imgs=root.querySelectorAll('img');for(var i=0;i<imgs.length;i++){{var src=imgs[i].getAttribute('src')||'';if(src.indexOf('http://')===0){{n++;var d=document.createElement('div');d.className='img-blocked';d.setAttribute('data-src',src);d.innerHTML='<div class=\'ib-title\'>'+'{11}'+'</div><div class=\'ib-actions\'><a href=\'#\' data-ib-open=\'1\'>'+'{12}'+'</a><a href=\'#\' data-ib-copy=\'1\'>'+'{13}'+'</a></div>';if(imgs[i].parentNode)imgs[i].parentNode.replaceChild(d,imgs[i])}}}}if(n!==_httpImgBlockedCount){{_httpImgBlockedCount=n;if(n>0&&window.chrome&&window.chrome.webview)window.chrome.webview.postMessage(JSON.stringify({{action:'httpImgBlocked',count:n}}))}}}}
+var bs=splitBlocks(ta.value);var h='';for(var i=0;i<bs.length;i++){{h+='<div class=\'mdb\' data-sl=\''+(bs[i].s+1)+'\' data-lines=\''+bs[i].t.split('\n').length+'\'>'+window.NovaraMd.render(bs[i].t)+'</div>'}}pv.innerHTML=h||'<div class=\'mdb\' data-sl=\'1\' data-lines=\'1\'></div>';blockRemoteImages(pv)}}
+function isRemoteSrc(s){{s=(s||'').trim().toLowerCase();return s.indexOf('http://')===0||s.indexOf('https://')===0||s.indexOf('/'+'/')===0}}
+function remoteHostOf(u){{try{{var s=(u||'').trim();if(s.indexOf('/'+'/')===0)s='https:'+s;return new URL(s).host||''}}catch(e){{return ''}}}}
+function escHtml(s){{return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/""/g,'&quot;')}}
+var _remRx=null;
+function remBegin(url,total){{_remRx={{url:url,total:total,parts:[],got:0}}}}
+function remChunk(i,data){{if(_remRx){{_remRx.parts[i]=data;_remRx.got++}}}}
+function remEnd(){{var r=_remRx;if(!r)return;_remRx=null;if(r.got!==r.total)return;_allowedRemoteData[r.url]=r.parts.join('');if(document.body.classList.contains('preview')||document.body.classList.contains('split'))renderPreview()}}
+function blockRemoteImages(root){{var n=0;var imgs=root.querySelectorAll('img');for(var i=0;i<imgs.length;i++){{var src=imgs[i].getAttribute('src')||'';if(isRemoteSrc(src)){{if(_allowedRemoteData[src]){{imgs[i].setAttribute('src',_allowedRemoteData[src]);continue}}n++;var d=document.createElement('div');d.className='img-blocked';d.setAttribute('data-src',src);var h=remoteHostOf(src);d.innerHTML='<div class=\'ib-title\'>'+escHtml('{11}'+(h?' · '+h:''))+'</div><div class=\'ib-actions\'><a href=\'#\' data-ib-load=\'1\'>'+'{14}'+'</a><a href=\'#\' data-ib-open=\'1\'>'+'{12}'+'</a><a href=\'#\' data-ib-copy=\'1\'>'+'{13}'+'</a></div>';if(imgs[i].parentNode)imgs[i].parentNode.replaceChild(d,imgs[i])}}}}if(n!==_httpImgBlockedCount){{_httpImgBlockedCount=n;if(n>0&&window.chrome&&window.chrome.webview)window.chrome.webview.postMessage(JSON.stringify({{action:'remoteImgBlocked',count:n}}))}}}}
 var _httpImgBlockedCount=-1;var mr=document.getElementById('md-mirror');var _lineTops=[0];var _mirrorDirty=true;
 function markMirrorDirty(){{_mirrorDirty=true}}
 function rebuildMirror(){{
@@ -333,7 +365,7 @@ function dvEnd(){{dragDv=false;dv.classList.remove('dragging')}}
 dv.addEventListener('pointerdown',function(e){{dragDv=true;dv.classList.add('dragging');dv.setPointerCapture(e.pointerId);e.preventDefault()}});
 dv.addEventListener('pointermove',function(e){{if(!dragDv)return;var W=document.documentElement.clientWidth;var pct=e.clientX/W*100;if(pct>=100){{window.chrome.webview.postMessage(JSON.stringify({{action:'exitSplit',mode:'write'}}));return}}if(pct<=0){{window.chrome.webview.postMessage(JSON.stringify({{action:'exitSplit',mode:'preview'}}));return}}document.body.style.setProperty('--split',pct+'%')}});
 dv.addEventListener('pointerup',function(){{dvEnd()}});dv.addEventListener('pointercancel',function(){{dvEnd()}});window.addEventListener('resize',function(){{markMirrorDirty();if(document.body.classList.contains('split'))rebuildMirror()}});
-pv.addEventListener('click',function(e){{var ib=e.target&&e.target.closest?e.target.closest('[data-ib-open],[data-ib-copy]'):null;if(!ib)return;e.preventDefault();var card=ib.closest('.img-blocked');var u=card?card.getAttribute('data-src'):'';if(!u)return;window.chrome.webview.postMessage(JSON.stringify({{action:ib.hasAttribute('data-ib-open')?'openLink':'copyLink',url:u}}))}});
+pv.addEventListener('click',function(e){{var ib=e.target&&e.target.closest?e.target.closest('[data-ib-load],[data-ib-open],[data-ib-copy]'):null;if(!ib)return;e.preventDefault();e.stopPropagation();var card=ib.closest('.img-blocked');var u=card?card.getAttribute('data-src'):'';if(!u)return;window.chrome.webview.postMessage(JSON.stringify({{action:ib.hasAttribute('data-ib-load')?'loadRemoteImage':(ib.hasAttribute('data-ib-copy')?'copyLink':'openLink'),url:u}}))}});
 function wrapSel(before,after,ph){{var s=ta.selectionStart,e=ta.selectionEnd;var sel=ta.value.substring(s,e)||ph;ta.setRangeText(before+sel+after,s,e,'end');ta.setSelectionRange(s+before.length,s+before.length+sel.length);ta.focus()}}
 function prefixLines(prefix){{var s=ta.selectionStart;var val=ta.value;var ls=val.lastIndexOf('\n',s-1)+1;ta.setRangeText(prefix,ls,ls,'end');ta.focus()}}
 function insertBlock(text){{var s=ta.selectionStart,e=ta.selectionEnd;ta.setRangeText(text,s,e,'end');ta.focus()}}
@@ -360,7 +392,7 @@ tel.addEventListener('keydown',function(e){{var t=Array.from(tel.textContent.rep
 tel.addEventListener('drop',function(e){{if(e.target===tel||tel.contains(e.target))e.preventDefault()}});
 tel.addEventListener('keydown',function(e){{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){{e.preventDefault()}}}});
 tel.addEventListener('paste',function(e){{e.preventDefault();var txt=(e.clipboardData||window.clipboardData).getData('text/plain')||'';var sel=window.getSelection();if(sel&&sel.rangeCount&&tel.contains(sel.anchorNode)){{try{{sel.deleteFromDocument()}}catch(err){{}}}}var t=Array.from(tel.textContent.replace(/\s/g,''));var rem=120-t.length;if(rem<=0)return;var out='',ns=0;var chars=Array.from(txt);for(var i=0;i<chars.length;i++){{var ch=chars[i];out+=ch;if(!/\s/.test(ch)){{ns++;if(ns>=rem)break}}}}document.execCommand('insertText',false,out)}});
-window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.parse(e.data);switch(m.action){{case'setMd':setMd(m.title||'',m.body||'');break;case'showWrite':showWrite();break;case'showPreview':showPreview();break;case'showSplit':showSplit();break;case'mdBold':mdBold();break;case'mdItalic':mdItalic();break;case'mdStrike':mdStrike();break;case'mdInlineCode':mdInlineCode();break;case'mdHeading':mdHeading(m.level||1);break;case'mdBullet':mdBullet();break;case'mdOrdered':mdOrdered();break;case'mdQuote':mdQuote();break;case'mdLink':mdLink();break;case'mdImage':mdImage();break;case'mdCodeBlock':mdCodeBlock(m.lang||'');break;case'mdHr':mdHr();break;case'mdTable':mdTable();break;case'mdClearFormat':mdClearFormat();break;case'mdUndo':mdUndo();break;case'mdRedo':mdRedo();break;}}}}catch(err){{}}}});
+window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.parse(e.data);switch(m.action){{case'setMd':setMd(m.title||'',m.body||'');break;case'showWrite':showWrite();break;case'showPreview':showPreview();break;case'showSplit':showSplit();break;case'allowRemoteImage':if(m.url&&m.dataUri){{_allowedRemoteData[m.url]=m.dataUri;if(document.body.classList.contains('preview')||document.body.classList.contains('split'))renderPreview()}}break;case'remoteImgBegin':remBegin(m.url,m.total);break;case'remoteImgChunk':remChunk(m.index,m.data);break;case'remoteImgEnd':remEnd();break;case'mdBold':mdBold();break;case'mdItalic':mdItalic();break;case'mdStrike':mdStrike();break;case'mdInlineCode':mdInlineCode();break;case'mdHeading':mdHeading(m.level||1);break;case'mdBullet':mdBullet();break;case'mdOrdered':mdOrdered();break;case'mdQuote':mdQuote();break;case'mdLink':mdLink();break;case'mdImage':mdImage();break;case'mdCodeBlock':mdCodeBlock(m.lang||'');break;case'mdHr':mdHr();break;case'mdTable':mdTable();break;case'mdClearFormat':mdClearFormat();break;case'mdUndo':mdUndo();break;case'mdRedo':mdRedo();break;}}}}catch(err){{}}}});
 </script></body></html>";
 
     private string GetMarkdownHtml()
@@ -393,7 +425,7 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
         { selection = mSel; }
         var __rendered = string.Format(MarkdownHtmlTemplate, bg, text, App.GetString("DiaryEditor_DocumentTitlePlaceholder"), placeholder, scrollbar, sep, bundle,
             App.GetString("DiaryEditor_DocumentBodyPlaceholder"), scrollbarHover, link, selection,
-            App.GetString("Memo_HttpImg_Blocked_Card"), App.GetString("Memo_HttpImg_Open"), App.GetString("Memo_HttpImg_Copy"));
+            App.GetString("Memo_HttpImg_Blocked_Card"), App.GetString("Memo_HttpImg_Open"), App.GetString("Memo_HttpImg_Copy"), App.GetString("Memo_RemoteImg_Load"));
         return __rendered;
 
     }
@@ -767,7 +799,12 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
                 var mode = doc.RootElement.TryGetProperty("mode", out var mv) ? mv.GetString() : null;
                 SetMdView(mode == "write" ? MdViewMode.Write : MdViewMode.Preview);
             }
-            else if (action == "httpImgBlocked")
+            else if (action == "loadRemoteImage")
+            {
+                var lurl = doc.RootElement.TryGetProperty("url", out var lu) ? lu.GetString() : null;
+                if (!string.IsNullOrWhiteSpace(lurl)) _ = HandleLoadRemoteImageAsync(lurl);
+            }
+            else if (action == "remoteImgBlocked" || action == "httpImgBlocked")
             {
                 var count = doc.RootElement.TryGetProperty("count", out var cn) && cn.TryGetInt32(out var hc) ? hc : 0;
                 if (count > 0) App.ShowToast(string.Format(App.GetString("Memo_HttpImg_Blocked_Toast"), count), ToastTone.Error);
@@ -777,6 +814,226 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
                 _userEditedSinceRender = true;
                 _backLeaveConfirmed = false;
             }
+        }
+        catch { }
+    }
+
+    private static System.Net.Http.HttpClient CreateRemoteImageClient()
+    {
+        var handler = new System.Net.Http.SocketsHttpHandler
+        {
+            UseCookies = false,
+            AllowAutoRedirect = false,
+
+
+            UseProxy = false,
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+            ConnectTimeout = TimeSpan.FromSeconds(10),
+            ConnectCallback = ConnectRemoteImageAsync,
+        };
+        return new System.Net.Http.HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
+    }
+
+    private static async System.Threading.Tasks.ValueTask<Stream> ConnectRemoteImageAsync(System.Net.Http.SocketsHttpConnectionContext context, CancellationToken ct)
+    {
+        var host = context.DnsEndPoint.Host;
+        var port = context.DnsEndPoint.Port;
+        IPAddress[] addresses;
+        if (IPAddress.TryParse(host, out var literal))
+            addresses = new[] { literal };
+        else
+            addresses = await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
+        var candidates = addresses.Where(a => !IsBlockedRemoteAddress(a)).ToArray();
+        if (candidates.Length == 0) throw new HttpRequestException("remote image host blocked");
+
+
+        using var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var pending = new List<Task<Stream>>(candidates.Length);
+        foreach (var addr in candidates) pending.Add(ConnectOneAsync(addr, port, race.Token));
+        while (pending.Count > 0)
+        {
+            var winner = await System.Threading.Tasks.Task.WhenAny(pending).ConfigureAwait(false);
+            pending.Remove(winner);
+            if (winner.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
+            {
+                race.Cancel();
+
+
+                foreach (var loser in pending)
+                {
+                    _ = loser.ContinueWith(static t =>
+                    {
+                        if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
+                        {
+                            try { t.Result.Dispose(); } catch { }
+                        }
+                        else
+                        {
+                            _ = t.Exception;
+                        }
+                    }, System.Threading.Tasks.TaskScheduler.Default);
+                }
+                return await winner.ConfigureAwait(false);
+            }
+            _ = winner.Exception;
+        }
+        ct.ThrowIfCancellationRequested();
+        throw new HttpRequestException("remote image host unreachable");
+    }
+
+
+    private static async Task<Stream> ConnectOneAsync(IPAddress addr, int port, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        var socket = new Socket(addr.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            await socket.ConnectAsync(new IPEndPoint(addr, port), timeout.Token).ConfigureAwait(false);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
+    private static bool IsBlockedRemoteAddress(IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any)) return true;
+        if (ip.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var b = ip.GetAddressBytes();
+            return b[0] == 0 || b[0] == 10 || b[0] == 127
+                || (b[0] == 100 && b[1] >= 64 && b[1] <= 127)
+                || (b[0] == 169 && b[1] == 254)
+                || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+                || (b[0] == 192 && b[1] == 168)
+
+                || (b[0] == 192 && b[1] == 0 && (b[2] == 0 || b[2] == 2))
+                || (b[0] == 198 && (b[1] == 18 || b[1] == 19))
+                || (b[0] == 198 && b[1] == 51 && b[2] == 100)
+                || (b[0] == 203 && b[1] == 0 && b[2] == 113)
+                || b[0] >= 224;
+        }
+        if (ip.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            var b = ip.GetAddressBytes();
+            return b[0] == 0x00
+                || (b[0] == 0xFF)
+                || (b[0] == 0x20 && b[1] == 0x02)
+                || (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8)
+                || (b[0] == 0xFE && (b[1] & 0xC0) == 0x80)
+                || (b[0] == 0xFE && (b[1] & 0xC0) == 0xC0)
+                || (b[0] & 0xFE) == 0xFC;
+        }
+        return true;
+    }
+
+    private static bool TryGetRemoteImageUri(string? rawUrl, out Uri uri)
+    {
+        uri = null!;
+        if (string.IsNullOrWhiteSpace(rawUrl)) return false;
+        var s = rawUrl.Trim();
+        if (s.StartsWith("//", StringComparison.Ordinal)) s = "https:" + s;
+        if (!Uri.TryCreate(s, UriKind.Absolute, out var u)) return false;
+        if (!string.Equals(u.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(u.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+        if (u.IsLoopback) return false;
+        if (string.Equals(u.DnsSafeHost, "localhost", StringComparison.OrdinalIgnoreCase)) return false;
+        if (IPAddress.TryParse(u.DnsSafeHost, out var ip) && IsBlockedRemoteAddress(ip)) return false;
+        uri = u;
+        return true;
+    }
+
+    private static bool IsRedirectStatus(System.Net.HttpStatusCode code)
+        => (int)code is 301 or 302 or 303 or 307 or 308;
+
+
+
+    private async System.Threading.Tasks.Task HandleLoadRemoteImageAsync(string rawUrl)
+    {
+        var gen = _remoteImageGen;
+        if (!TryGetRemoteImageUri(rawUrl, out var currentUri))
+        {
+            PostRemoteImageResult(gen, rawUrl, null);
+            return;
+        }
+        string? dataUri = null;
+        try
+        {
+            using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var ct = timeoutCts.Token;
+            for (int hop = 0; hop <= 5; hop++)
+            {
+                using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, currentUri);
+                using var resp = await RemoteImageClient.SendAsync(req, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct);
+                if (IsRedirectStatus(resp.StatusCode))
+                {
+                    var location = resp.Headers.Location;
+                    if (hop >= 5 || location == null) { dataUri = null; break; }
+                    var next = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
+                    if (!TryGetRemoteImageUri(next.AbsoluteUri, out var validated)) { dataUri = null; break; }
+                    currentUri = validated;
+                    continue;
+                }
+                if (!resp.IsSuccessStatusCode) { dataUri = null; break; }
+                var media = resp.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
+                if (string.IsNullOrEmpty(media) || !media.StartsWith("image/", StringComparison.Ordinal)) { dataUri = null; break; }
+                if (resp.Content.Headers.ContentLength is long cl && cl > MaxRemoteImageBytes) { dataUri = null; break; }
+                await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+                using var ms = new MemoryStream();
+                var buffer = new byte[81920];
+                int n;
+                long total = 0;
+                while ((n = await stream.ReadAsync(buffer, ct)) > 0)
+                {
+                    total += n;
+                    if (total > MaxRemoteImageBytes) { dataUri = null; break; }
+                    ms.Write(buffer, 0, n);
+                }
+                if (total == 0 || total > MaxRemoteImageBytes) { dataUri = null; break; }
+                dataUri = "data:" + media + ";base64," + Convert.ToBase64String(ms.ToArray());
+                break;
+            }
+        }
+        catch { dataUri = null; }
+        PostRemoteImageResult(gen, rawUrl, dataUri);
+    }
+
+    private void PostRemoteImageResult(int gen, string rawUrl, string? dataUri)
+    {
+        try
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (gen != _remoteImageGen) return;
+                if (dataUri == null)
+                {
+                    App.ShowToast(App.GetString("Memo_RemoteImg_LoadFailed"), ToastTone.Error);
+                    return;
+                }
+
+                const int chunkSize = 600_000;
+                if (dataUri.Length <= chunkSize)
+                {
+                    PostMessageAsync("allowRemoteImage", new { url = rawUrl, dataUri = dataUri });
+                    return;
+                }
+                var total = (dataUri.Length + chunkSize - 1) / chunkSize;
+                PostMessageAsync("remoteImgBegin", new { url = rawUrl, total });
+                for (var part = 0; part < total; part++)
+                {
+                    PostMessageAsync("remoteImgChunk", new
+                    {
+                        index = part,
+                        data = dataUri.Substring(part * chunkSize, Math.Min(chunkSize, dataUri.Length - part * chunkSize)),
+                    });
+                }
+                PostMessageAsync("remoteImgEnd");
+            });
         }
         catch { }
     }
@@ -985,6 +1242,7 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
         BackButton.IsEnabled = true;
         _currentDiary = diary;
         _docGen++;
+        _remoteImageGen++;
         _currentImageBytes = diary != null ? EstimateImageBytes(diary.Content) : 0;
         var format = diary?.Format ?? newFormat ?? "html";
         if (diary != null)
@@ -1041,6 +1299,7 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
     private void SetDiaryContent(DiaryEntry? diary)
     {
         _userEditedSinceRender = false;
+        _remoteImageGen++;
         string title = diary == null || IsUntitledStored(diary.Title) ? "" : diary.Title;
         string body = diary?.Content ?? "";
         if (_loadedFormat == "markdown")
@@ -1066,6 +1325,7 @@ window.chrome.webview.addEventListener('message',function(e){{try{{var m=JSON.pa
 
     public void ClearContent()
     {
+        _remoteImageGen++;
         try
         {
             if (_webViewReady) PostMessageAsync(_loadedFormat == "markdown" ? "setMd" : "setAll", new { title = "", body = "" });
@@ -1736,7 +1996,8 @@ private void BoldButton_Click(object sender, RoutedEventArgs e)
         try
         {
             if (ContentWebView.CoreWebView2 == null || !_webViewReady || _loadedFormat != "html") return _currentImageBytes;
-            const string js = "(()=>{let s=0;document.querySelectorAll('#body img').forEach(im=>{const src=im.getAttribute('src')||'';const m=/^data:[^;]*;base64,(.*)$/.exec(src);if(m){try{s+=(atob(m[1])||'').length}catch(e){}}});return String(s)})()";
+
+            const string js = "(()=>{let s=0;document.querySelectorAll('#body img').forEach(im=>{if(im.getAttribute('data-remote-loaded')==='1')return;const src=im.getAttribute('src')||'';const m=/^data:[^;]*;base64,(.*)$/.exec(src);if(m){try{s+=(atob(m[1])||'').length}catch(e){}}});return String(s)})()";
             var r = await ContentWebView.CoreWebView2.ExecuteScriptAsync(js);
 
 

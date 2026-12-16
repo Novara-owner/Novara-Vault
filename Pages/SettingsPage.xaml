@@ -1358,7 +1358,7 @@
                         </Grid>
                         <StackPanel Grid.Row="1" Margin="0,20,0,0">
                             <TextBlock x:Name="UpdateUpToDateBodyText" FontSize="14" Foreground="{ThemeResource AppTextSecondaryBrush}" TextWrapping="Wrap" LineHeight="22" />
-                            <HyperlinkButton Content="owner@novara.xin" NavigateUri="mailto:owner@novara.xin" FontSize="14" Margin="0,8,0,0" Padding="0" />
+                            <HyperlinkButton Content="aura@novara.xin" NavigateUri="mailto:aura@novara.xin" FontSize="14" Margin="0,8,0,0" Padding="0" />
 
 
                             <CheckBox x:Name="UpdateAutoCheckCheckBox" Foreground="{ThemeResource AppTextSecondaryBrush}" FontSize="13" Margin="0,12,0,0" Click="UpdateAutoCheckCheckBox_Click" />
