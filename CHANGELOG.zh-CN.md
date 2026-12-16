@@ -6,7 +6,7 @@ Novara 的所有重要变更均记录于此。
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [novara14.R1] - 2026-12-16
+## [novara14.R1] - 2026-12-17
 
 一次稳定性与隐私修复更新。
 
