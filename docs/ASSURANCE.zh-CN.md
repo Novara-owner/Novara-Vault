@@ -2,7 +2,7 @@
 
 [English](ASSURANCE.md) · 简体中文
 
-本页汇编项目的安全保证案例：软件主张什么、针对哪些威胁、适用了哪些设计原则、证据在哪里。本页只做摘要与链接——规范性来源是 [threat-model.zh-CN.md](threat-model.zh-CN.md)、[security-architecture.zh-CN.md](security-architecture.zh-CN.md)、[SECURITY.zh-CN.md](../SECURITY.zh-CN.md)、[docs/PROVENANCE.zh-CN.md](PROVENANCE.zh-CN.md) 与 [docs/CODE_SIGNING_POLICY.zh-CN.md](CODE_SIGNING_POLICY.zh-CN.md)。
+本页汇编项目的安全保证案例：软件主张什么、针对哪些威胁、适用了哪些设计原则、证据在哪里。本页只做摘要与链接，规范性来源是 [threat-model.zh-CN.md](threat-model.zh-CN.md)、[security-architecture.zh-CN.md](security-architecture.zh-CN.md)、[SECURITY.zh-CN.md](../SECURITY.zh-CN.md)、[docs/PROVENANCE.zh-CN.md](PROVENANCE.zh-CN.md) 与 [docs/CODE_SIGNING_POLICY.zh-CN.md](CODE_SIGNING_POLICY.zh-CN.md)。
 
 ## 1. 系统概述与安全主张
 
@@ -25,7 +25,7 @@ Novara 是面向 Windows 的本地优先个人知识工具：备忘、路径收�
 完整模型见 [threat-model.zh-CN.md](threat-model.zh-CN.md)。其结构即本案例的结构：
 
 - **资产**：数据库、锁密码与派生密钥、MCP 凭据、同步秘密、导出副本、本地日志，以及用户选择存放的凭据。
-- **攻击者**：七类，每类都有必须成立的边界与失效条件：同机他人（A1）、以你的身份运行的恶意软件（A2——设计上明确无边界）、持有数据副本的离线攻击者（A3）、同步路径上的网络攻击者（A4）、已获批准的 AI 客户端及其上游（A5）、分发渠道上的攻击者（A6）、物理或操作系统以下的访问（A7——范围外）。
+- **攻击者**：七类，每类都有必须成立的边界与失效条件：同机他人（A1）、以你的身份运行的恶意软件（A2：设计上明确无边界）、持有数据副本的离线攻击者（A3）、同步路径上的网络攻击者（A4）、已获批准的 AI 客户端及其上游（A5）、分发渠道上的攻击者（A6）、物理或操作系统以下的访问（A7：范围外）。
 - **假设与非目标**：强密码、未沦陷的系统账户、由用户负责的部署安全，以及明确立场：无密码找回、无遥测、无官方云。
 
 威胁模型随代码库维护：「威胁模型与软件相矛盾即缺陷」。
@@ -46,7 +46,7 @@ Novara 是面向 Windows 的本地优先个人知识工具：备忘、路径收�
 
 | 原则 | 适用之处 |
 |---|---|
-| 失效安全默认 | 不加密是可见且声明过的状态——但 MCP 接口默认关闭；更新渠道宁拒不降级（签名缺失或畸形即整体失败）；同步信封接受未知字段、未知值 fail-closed |
+| 失效安全默认 | 不加密是可见且声明过的状态，但 MCP 接口默认关闭；更新渠道宁拒不降级（签名缺失或畸形即整体失败）；同步信封接受未知字段、未知值 fail-closed |
 | 完全仲裁 | 每个同步请求按空间与设备认证；每次 MCP 调用经过解锁闸与权限矩阵；导出永远需要密码 |
 | 最小权限 | 设备令牌按设备隔离且可撤销；Web 只读令牌不可写；编辑凭据是单一专属身份；MCP 权限按客户端、按字段并带删除总闸 |
 | 最小攻击面 | 桌面应用无监听端口；自部署服务器按需启用且默认绑定回环；浏览器阅读器零持久化 |
@@ -61,7 +61,7 @@ CWE Top 25 与 OWASP Top 10 中与桌面 C# 应用相关的条目，及其对应
 | 弱点 | 缓解 |
 |---|---|
 | 注入（CWE-78/79/89） | HTML 经严格白名单净化；无 SQL（单文件 JSON 存储）；不用用户数据拼 shell；编辑器内容渲染在带内容安全策略的沙箱化查看器中 |
-| 加密失败（CWE-327/321） | 全链 AES-256-GCM、PBKDF2-SHA256 3,000,000 次与 Argon2id、按用户随机盐、无硬编码密钥——空间密钥由用户生成且永不传输 |
+| 加密失败（CWE-327/321） | 全链 AES-256-GCM、PBKDF2-SHA256 3,000,000 次与 Argon2id、按用户随机盐、无硬编码密钥；空间密钥由用户生成且永不传输 |
 | 不安全反序列化（CWE-502） | 信封 fail-closed 解析（缺字段即抛）、容器头迭代数有界窗口、清单格式严格校验、服务端绝不解析载荷本体 |
 | 认证/会话失效（CWE-287/384） | 哈希设备令牌常量时间比较、鉴权失败限速、单调时钟锁定、单实例互斥与文件独占锁 |
 | 路径遍历（CWE-22） | 服务端标识符校验（`IsSafeId`、64 位十六进制 chunk id）、路径仅由经验证的段构造 |
@@ -72,7 +72,7 @@ CWE Top 25 与 OWASP Top 10 中与桌面 C# 应用相关的条目，及其对应
 
 ## 6. 如何核验这些主张
 
-以上每条主张都可以在不信任本页的前提下核验：C1–C3 对照源码读链接的架构页；C4 对已发布产物走 [docs/VERIFYING.zh-CN.md](VERIFYING.zh-CN.md)；C5–C6 检查端点与服务器数据布局。若本页与产品不一致，错的是产品——请经 [SECURITY.zh-CN.md](../SECURITY.zh-CN.md) 第 2 节的私密渠道报告。
+以上每条主张都可以在不信任本页的前提下核验：C1–C3 对照源码读链接的架构页；C4 对已发布产物走 [docs/VERIFYING.zh-CN.md](VERIFYING.zh-CN.md)；C5–C6 检查端点与服务器数据布局。若本页与产品不一致，错的是产品，请经 [SECURITY.zh-CN.md](../SECURITY.zh-CN.md) 第 2 节的私密渠道报告。
 
 ---
 

@@ -2,7 +2,7 @@
 
 <p align="center"><a href="MCP.md">English</a> · <strong>简体中文</strong></p>
 
-Novara 内置原生 **MCP（Model Context Protocol）服务器**，让任何 AI 助手——Claude、编程助手或自定义 Agent——都能作为一等客户端读写你的 Novara 数据。本页记录工具清单、配置方式与安全模型。
+Novara 内置原生 **MCP（Model Context Protocol）服务器**，让任何 AI 助手（Claude、编程助手或自定义 Agent）都能作为一等客户端读写你的 Novara 数据。本页记录工具清单、配置方式与安全模型。
 
 ---
 
@@ -82,14 +82,14 @@ MCP 服务器是**零逻辑的 stdio 前端**。每个工具调用都会通过�
 | `update_diary` | `id` | `title`、`content` |
 | `update_path` | `id` | `name`、`path`、`note` |
 
-注意：`update_diary` 不能修改 `format`。向 `update_todo` 传 `subTexts` 会按新列表整体重建，勾选状态重置为未勾选。对 `update_memo`，变更或清除 `groupId` 会使条目跨区移动，因此会剥除其个人标记（星标与置顶）——修改其他字段则保持不变。
+注意：`update_diary` 不能修改 `format`。向 `update_todo` 传 `subTexts` 会按新列表整体重建，勾选状态重置为未勾选。对 `update_memo`，变更或清除 `groupId` 会使条目跨区移动，因此会剥除其个人标记（星标与置顶）；修改其他字段则保持不变。
 
 ### 删除 / 恢复 / 列出 / 读取 / 搜索 / 状态
 
 | 工具 | 参数 | 说明 |
 |------|------|------|
 | `delete_item` | `type`、`id` | 软删除（进回收站）；需单独开启删除权限 |
-| `restore_item` | `type`、`id` | 从回收站恢复软删除条目。需要该类型的**更新**权限——删除总开关关闭时仍可恢复。删除时清掉的星标与置顶不会恢复 |
+| `restore_item` | `type`、`id` | 从回收站恢复软删除条目。需要该类型的**更新**权限；删除总开关关闭时仍可恢复。删除时清掉的星标与置顶不会恢复 |
 | `list_items` | `type?` | 仅摘要（不含正文）；不含回收站 |
 | `read_item` | `type`、`id` | 全文视图；敏感字段已脱敏 |
 | `search_items` | `query`、`type?` | 全类型全文搜索；不含回收站 |
@@ -107,7 +107,7 @@ MCP 服务器是**零逻辑的 stdio 前端**。每个工具调用都会通过�
 6. **审计日志**：每次调用（含被拒绝的尝试）都落本地日志：进程、时间、工具、对象、结果。字段限长，凭据形态的值一律掩码。
 7. **敏感字段脱敏**：标签匹配 `密码`、`邮箱密码`、`CVV`、`API Key`、`卡号`、`证件号`、`password`、`passwd`、`apikey`、`api_key`、`api key`、`密钥`、`secret`、`token`、`key`、`cvv`、`totp` 的字段返回为 `****`，不参与搜索，并防止改名绕过脱敏。
 
-> **数据边界：** `NovaraMCP.exe` 绝不把数据发往任何地方。若你接入的是**云端托管**的 AI 客户端，那么助手读到的数据可能由该 AI 客户端发往你所选的 AI 服务商——这由 AI 客户端控制，而非 Novara。详见[隐私政策](../PRIVACY.zh-CN.md)。
+> **数据边界：** `NovaraMCP.exe` 绝不把数据发往任何地方。若你接入的是**云端托管**的 AI 客户端，那么助手读到的数据可能由该 AI 客户端发往你所选的 AI 服务商，这一步由 AI 客户端控制，而非 Novara。详见[隐私政策](../PRIVACY.zh-CN.md)。
 >
 > **Novara Space 不对 MCP 暴露。** 封存条目位于独立密码的加密存储中；没有任何 MCP 工具能列出、读取、创建、更新、删除或恢复它们。
 

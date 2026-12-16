@@ -2,7 +2,7 @@
 
 <p align="center"><a href="CODE_SIGNING_POLICY.md">English</a> · <strong>简体中文</strong></p>
 
-> 另见：[核验你的下载](VERIFYING.zh-CN.md) —— 你可以自己动手做的校验。· [构建溯源](PROVENANCE.zh-CN.md) —— 一个版本是怎么造出来的。· [隐私政策](../PRIVACY.zh-CN.md)
+> 另见[核验你的下载](VERIFYING.zh-CN.md)（你可以自己动手做的校验）、[构建溯源](PROVENANCE.zh-CN.md)（一个版本是怎么造出来的）与[隐私政策](../PRIVACY.zh-CN.md)。
 
 **最后更新：** 2026-12-05
 
@@ -33,7 +33,7 @@ Novara 由单一 GitHub 账号（[@Novara-owner](https://github.com/Novara-owner
 
 ## 相关文档
 
-- [核验你的下载](VERIFYING.zh-CN.md) —— 校验命令本身
-- [构建溯源](PROVENANCE.zh-CN.md) —— 流水线、每个版本随附什么、以及我们不声称什么
-- [PRIVACY.zh-CN.md](../PRIVACY.zh-CN.md) —— 程序怎么处理你的数据
-- [LICENSE.md](../LICENSE.md) —— MIT
+- [核验你的下载](VERIFYING.zh-CN.md)：校验命令本身
+- [构建溯源](PROVENANCE.zh-CN.md)：流水线、每个版本随附什么、以及我们不声称什么
+- [PRIVACY.zh-CN.md](../PRIVACY.zh-CN.md)：程序怎么处理你的数据
+- [LICENSE.md](../LICENSE.md)：MIT

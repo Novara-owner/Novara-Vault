@@ -10,12 +10,12 @@
 
 | 工具 | 版本 | 用途 |
 |------|------|------|
-| .NET SDK | **10.0.400**（经 `global.json`） | 构建所有 C# 工程——全部工程面向 `net10.0` |
+| .NET SDK | **10.0.400**（经 `global.json`） | 构建所有 C# 工程，全部工程面向 `net10.0` |
 | Windows SDK | 10.0.26100.0 | WinUI 3 目标（见下方说明） |
 | Node.js + npm | 任意近期 LTS | 构建 `DiaryEditorJs` 编辑器 bundle |
 | Inno Setup | 6+ | 编译安装脚本（`Installer/setup.iss`） |
 
-> **Windows SDK 路径说明：** `AppxMSBuildToolsPath` 指向 WinUI 生成 PRI 步骤所用的 Appx MSBuild 任务。本仓库**不包含**该属性——它属于**本机构建设置**而非工程设置——因此构建会回落到 .NET SDK 自带的路径。若你的 SDK 没有 `Microsoft.Build.Packaging.Pri.Tasks.dll`，会报 `MSB4062 ... ExpandPriContent`；此时可在命令行传入该属性（或写成环境变量），指向你本机 Visual Studio 的 `AppxPackage` 目录。
+> **Windows SDK 路径说明：** `AppxMSBuildToolsPath` 指向 WinUI 生成 PRI 步骤所用的 Appx MSBuild 任务。本仓库**不包含**该属性（它属于**本机构建设置**，而非工程设置），因此构建会回落到 .NET SDK 自带的路径。若你的 SDK 没有 `Microsoft.Build.Packaging.Pri.Tasks.dll`，会报 `MSB4062 ... ExpandPriContent`；此时可在命令行传入该属性（或写成环境变量），指向你本机 Visual Studio 的 `AppxPackage` 目录。
 
 > **目标系统：** 构建目标为 Windows 10 2004（内部版本 19041）或更高版本，x64。Windows 10 已于 2025 年 10 月 14 日结束支持；这不改变构建目标或安装器门槛，但不再承诺 Windows 10 的安全更新。
 
@@ -82,9 +82,9 @@ dotnet publish StickNoteHost/StickNoteHost.csproj -c Release -r win-x64 --self-c
 dotnet publish NovaraMCP/NovaraMCP.csproj -c Release -r win-x64 --self-contained
 ```
 
-`NovaraMCP.exe` 是单文件自包含 exe——直接复制到 `Novara.exe` 同目录。桌面便签宿主则要把 **publish 全部产物**（exe、DLL、`deps.json`、`runtimeconfig.json`、原生库）复制进发布目录的 `Host\` 子目录。只带裸 `StickNoteHost.exe`（apphost）在全新机器上即死（事件 1023）。`resources.pri` 位于 `Host\` 内无害，出现在发布目录根则致命。
+`NovaraMCP.exe` 是单文件自包含 exe，直接复制到 `Novara.exe` 同目录。桌面便签宿主则要把 **publish 全部产物**（exe、DLL、`deps.json`、`runtimeconfig.json`、原生库）复制进发布目录的 `Host\` 子目录。只带裸 `StickNoteHost.exe`（apphost）在全新机器上即死（事件 1023）。`resources.pri` 位于 `Host\` 内无害，出现在发布目录根则致命。
 
-同时核验 `Microsoft.Graphics.Canvas.dll` 与 `Microsoft.Graphics.Canvas.Interop.dll` 在发布目录中——模糊特效依赖它们，缺失时静默降级。
+同时核验 `Microsoft.Graphics.Canvas.dll` 与 `Microsoft.Graphics.Canvas.Interop.dll` 在发布目录中：模糊特效依赖它们，缺失时静默降级。
 
 随包自带的同步服务端以「单文件 + 压缩 + 自解压」发布，因此运行它的那台机器无需安装 .NET 运行时：
 
@@ -103,8 +103,8 @@ dotnet publish Novara.Server/Novara.Server.csproj -c Release -r win-x64 --self-c
 - `Novara.exe` + `Novara.pri`（publish 产物不含 pri，需手动补齐）
 - `Host\` 子目录（StickNoteHost 完整自包含包）
 - `NovaraMCP.exe`
-- `snapshot-viewer.html` —— Novara Snapshot 查看器模板，导出流程加载；它必须引用 `viewer.js` 与 `viewer.css`，导出时二者会被内联
-- `Sync\` 子目录 —— `NovaraSync.exe` 与 `Novara.Web\` 阅读器站点
+- `snapshot-viewer.html`：Novara Snapshot 查看器模板，导出流程加载；它必须引用 `viewer.js` 与 `viewer.css`，导出时二者会被内联
+- `Sync\` 子目录：`NovaraSync.exe` 与 `Novara.Web\` 阅读器站点
 - `Assets\128.ico`
 
 ## 测试
