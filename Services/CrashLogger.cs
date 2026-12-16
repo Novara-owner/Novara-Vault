@@ -43,6 +43,9 @@ public static class CrashLogger
     public static void LogNote(string source, string message) => Write(new Exception(message), source);
 
 
+    public static void LogException(string source, Exception ex) => Write(ex, source);
+
+
 
 
     public static void LogPerf(string source, string message)

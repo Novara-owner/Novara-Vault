@@ -554,14 +554,13 @@ private MenuFlyout BuildContextMenu()
 
 
 
-
         try
         {
             ApplyEntryFormLayoutWithRetry("邮箱");
             ResetEntryTypeForms();
             EntryTypeSection.Visibility = Visibility.Collapsed;
         }
-        catch { }
+        catch (Exception ex) { CrashLogger.LogException("MemoPrewarm", ex); }
 
 
 
@@ -1929,8 +1928,6 @@ private MenuFlyout BuildContextMenu()
 
 
 
-
-
             OpenNewEntryDialog(keepEditing: true);
 
             _selectedEntryType = type;
@@ -1981,7 +1978,7 @@ private MenuFlyout BuildContextMenu()
         }
         catch (Exception ex)
         {
-            CrashLogger.LogNote("MemoEditForm", ex.Message);
+            CrashLogger.LogException("MemoEditForm", ex);
 
 
             NewEntryDialogShowAnimation.Stop();
@@ -2393,7 +2390,6 @@ private MenuFlyout BuildContextMenu()
 
 
 
-
     private void ApplyEntryFormLayoutWithRetry(string type)
     {
         for (int attempt = 0; ; attempt++)
@@ -2405,15 +2401,19 @@ private MenuFlyout BuildContextMenu()
 
     private void MoveTotpSectionTo(Panel host)
     {
+
+
+
+
+
         if (TotpSection.Parent is Panel prev && !ReferenceEquals(prev, host))
             prev.Children.Remove(TotpSection);
+        if (!ReferenceEquals(EntryFormScrollRoot, host)) EntryFormScrollRoot.Children.Remove(TotpSection);
+        if (!ReferenceEquals(FormField3Section, host)) FormField3Section.Children.Remove(TotpSection);
+        if (!ReferenceEquals(FormField4Section, host)) FormField4Section.Children.Remove(TotpSection);
         Grid.SetRow(TotpSection, 2);
-        for (int attempt = 0; ; attempt++)
-        {
-            if (ReferenceEquals(TotpSection.Parent, host)) return;
-            try { host.Children.Add(TotpSection); return; }
-            catch (Exception) when (attempt < 2) { }
-        }
+        if (host.Children.Contains(TotpSection)) return;
+        host.Children.Add(TotpSection);
     }
 
     private static void AddChildWithRetry(Panel panel, UIElement child)
