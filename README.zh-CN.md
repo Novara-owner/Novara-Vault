@@ -7,19 +7,9 @@
   <a href="https://github.com/Novara-owner/Novara-Vault/actions/workflows/ci.yml"><img alt="CI: passing" src="https://github.com/Novara-owner/Novara-Vault/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/Novara-owner/Novara-Vault/blob/main/LICENSE.md"><img alt="License: MIT" src="https://img.shields.io/github/license/Novara-owner/Novara-Vault"></a>
   <a href="https://github.com/Novara-owner/Novara-Vault/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Novara-owner/Novara-Vault"></a>
-  <a href="https://github.com/Novara-owner/Novara-Vault/releases"><img alt="Release date" src="https://img.shields.io/github/release-date/Novara-owner/Novara-Vault"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Novara-owner/Novara-Vault/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Novara-owner/Novara-Vault"></a>
-  <a href="https://github.com/Novara-owner/Novara-Vault/graphs/commit-activity"><img alt="Commit activity" src="https://img.shields.io/github/commit-activity/m/Novara-owner/Novara-Vault"></a>
-  <a href="https://github.com/Novara-owner/Novara-Vault"><img alt="Code size" src="https://img.shields.io/github/languages/code-size/Novara-owner/Novara-Vault"></a>
-  <a href="https://github.com/Novara-owner/Novara-Vault"><img alt="Top language" src="https://img.shields.io/github/languages/top/Novara-owner/Novara-Vault"></a>
-</p>
-
-<p align="center">
-  <a href="https://hub.docker.com/r/novaraxin/novara-sync"><img alt="Docker pulls" src="https://img.shields.io/docker/pulls/novaraxin/novara-sync"></a>
-  <a href="https://hub.docker.com/r/novaraxin/novara-sync"><img alt="Docker image size" src="https://img.shields.io/docker/image-size/novaraxin/novara-sync"></a>
   <img alt="Platform: Windows 10 2004+ | x64" src="https://img.shields.io/badge/platform-Windows%2010%202004%2B%20%7C%20x64-blue">
   <img alt="Runtime: .NET 10 | WinUI 3" src="https://img.shields.io/badge/.NET-10%20%7C%20WinUI%203-512BD4">
   <img alt="Releases: SHA-256 + SPDX SBOM" src="https://img.shields.io/badge/releases-SHA--256%20%2B%20SPDX%20SBOM-green">
@@ -36,6 +26,8 @@ Novara 是一个**本地优先的个人数据控制层，为你，也为你的 A
 数据以单个加密数据库的形式只存在你自己的电脑上，**无云端上传、无遥测、无账号注册**，完全离线可用。需要时，数据可以通过**加密快照**跟着你走、随处只读；也可以通过**你自己托管的服务器跨设备同步**，无账号、无官方云，服务器依旧只经手密文，明文永远不离开你的控制。你的 AI 则通过带权限校验的 MCP 接口使用这些数据，访问范围完全由你掌控。
 
 这层数据控制以备忘（内置 API Key 检测）、程序与脚本启动器、任务面板、桌面便签、富文本记录，以及 Novara Space（独立密码保护的封存空间，含时间胶囊）的形态工作，全部装在一个快速、原生的 Windows 应用里。数据保存在 `%LocalAppData%\Novara\` 下的便携单文件数据库中，可选 **AES-256-GCM 认证加密**保护，密码 6 至 64 位。
+
+> **不止 Windows**：Novara 也正在向 iOS / macOS / Linux / Android 移植，移植仍在开发中，预计数月内完成。**在此期间，Windows 版不会推出新的大版本。**在与 Windows 版同级的验证标准通过之前，不承诺任何发布日期。想在跨平台版本发布时收到通知，可以发邮件到 **novaraxin@163.com**（主题带 `[Cross-platform]`），我们会把你加入通知名单。
 
 > **系统要求（2026）**：Windows 10 2004（内部版本 19041）或更高版本，x64。**Windows 10 已于 2025 年 10 月 14 日结束支持**；Novara 仍可在其上安装与运行，但不再承诺 Windows 10 的安全更新。请使用仍在支持期内的 Windows 版本，以获得持续维护的操作系统。
 
@@ -304,10 +296,6 @@ Novara 内置**五种完整界面语言**（简体中文、繁體中文、Englis
 - **健康检查**：加密状态、最近备份、快照份数、文件完整性与孤儿引用一览无余
 - **封存空间**：可选的 Novara Space 使用独立密码，只在本机，不进入同步、快照、MCP 与回收站
 - **Agent 就绪而不泄密**：MCP 接口自身绝不把你的数据发往任何地方
-
-## 不止 Windows
-
-跨平台开发已经提上日程：iOS / macOS / Linux / Android 的移植正在开发中，预计数月内完成；在与 Windows 版同级的验证标准通过之前，不承诺任何发布日期。想在跨平台版本发布时收到通知，可以发邮件到 **novaraxin@163.com**（主题带 `[Cross-platform]`），我们会把你加入通知名单。
 
 ## 隐私与安全
 

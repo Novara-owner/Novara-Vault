@@ -7,19 +7,9 @@
   <a href="https://github.com/Novara-owner/Novara-Vault/actions/workflows/ci.yml"><img alt="CI: passing" src="https://github.com/Novara-owner/Novara-Vault/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/Novara-owner/Novara-Vault/blob/main/LICENSE.md"><img alt="License: MIT" src="https://img.shields.io/github/license/Novara-owner/Novara-Vault"></a>
   <a href="https://github.com/Novara-owner/Novara-Vault/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Novara-owner/Novara-Vault"></a>
-  <a href="https://github.com/Novara-owner/Novara-Vault/releases"><img alt="Release date" src="https://img.shields.io/github/release-date/Novara-owner/Novara-Vault"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Novara-owner/Novara-Vault/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Novara-owner/Novara-Vault"></a>
-  <a href="https://github.com/Novara-owner/Novara-Vault/graphs/commit-activity"><img alt="Commit activity" src="https://img.shields.io/github/commit-activity/m/Novara-owner/Novara-Vault"></a>
-  <a href="https://github.com/Novara-owner/Novara-Vault"><img alt="Code size" src="https://img.shields.io/github/languages/code-size/Novara-owner/Novara-Vault"></a>
-  <a href="https://github.com/Novara-owner/Novara-Vault"><img alt="Top language" src="https://img.shields.io/github/languages/top/Novara-owner/Novara-Vault"></a>
-</p>
-
-<p align="center">
-  <a href="https://hub.docker.com/r/novaraxin/novara-sync"><img alt="Docker pulls" src="https://img.shields.io/docker/pulls/novaraxin/novara-sync"></a>
-  <a href="https://hub.docker.com/r/novaraxin/novara-sync"><img alt="Docker image size" src="https://img.shields.io/docker/image-size/novaraxin/novara-sync"></a>
   <img alt="Platform: Windows 10 2004+ | x64" src="https://img.shields.io/badge/platform-Windows%2010%202004%2B%20%7C%20x64-blue">
   <img alt="Runtime: .NET 10 | WinUI 3" src="https://img.shields.io/badge/.NET-10%20%7C%20WinUI%203-512BD4">
   <img alt="Releases: SHA-256 + SPDX SBOM" src="https://img.shields.io/badge/releases-SHA--256%20%2B%20SPDX%20SBOM-green">
@@ -36,6 +26,8 @@ Novara is a **local-first personal data control layer, for you and for your AI**
 Your data lives on your own machine in a single encrypted database, **with no cloud uploads, no telemetry, and no account registration**, and it works fully offline. When you need to take it somewhere, data can travel with you as an **encrypted snapshot** you can read anywhere, or it can **sync across devices through a server you host yourself**, with no account and no official cloud; the server only ever handles ciphertext, and the plaintext never leaves your control. Your AI reaches the same data through a permission-checked MCP interface, and you decide exactly how far that access goes.
 
 Today this layer works as memos (with built-in API-key detection), a program and script launcher, a task board, desktop sticky notes, and rich-text records, together with Novara Space (a separate, password-protected place for sealed files and time capsules). All of it ships in one fast, native Windows application. Data is stored in a portable single-file database under `%LocalAppData%\Novara\`, optionally protected by **AES-256-GCM authenticated encryption** with a password of 6 to 64 characters.
+
+> **Beyond Windows:** Novara is also being ported to iOS, macOS, Linux, and Android; the ports are in development and expected to be completed within a few months. **During this period no new major versions of the Windows app are planned.** No release dates are promised until the builds pass the same verification bar as the Windows release. To be notified when a cross-platform build ships, email **novaraxin@163.com** with the subject line `[Cross-platform]` and we will add you to the announcement list.
 
 > **System requirements (2026):** Windows 10 version 2004 (build 19041) or later, x64. **Windows 10 reached end of support on 14 October 2025.** Novara still installs and runs on it, but no further Windows 10 security updates are promised. Use a supported Windows release to keep the operating system maintained.
 
@@ -304,10 +296,6 @@ Your data stays portable, with no vendor lock-in:
 - **Health checks**: encryption status, the latest backup, snapshot count, file integrity, and orphaned references at a glance
 - **A sealed space**: optional Novara Space with its own password, local-only, and excluded from sync, snapshots, MCP, and the recycle bin
 - **Agent-ready without leaks**: the MCP interface never sends your data anywhere on its own
-
-## Beyond Windows
-
-Cross-platform development is on the roadmap: ports to iOS, macOS, Linux, and Android are in development and expected to be completed within a few months. No release dates are promised until the builds pass the same verification bar as the Windows release. To be notified when a cross-platform build ships, email **novaraxin@163.com** with the subject line `[Cross-platform]` and we will add you to the announcement list.
 
 ## Privacy and Security
 
