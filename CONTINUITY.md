@@ -10,7 +10,7 @@ A sealed set of credentials is entrusted to a designated trusted custodian, kept
 
 - **The GitHub account** of the maintainer (repositories, releases, issues, CI settings, signing-key registrations).
 - **The registrar account for the `novara.xin` domain** (the official site and download endpoint).
-- **The mailbox `aura@novara.xin`** (security reports routed through it stay reachable).
+- **The mailbox `novaraxin@163.com`** (security reports routed through it stay reachable).
 - **The signing material**: the update-manifest signing key and the SSH tag-signing key registration, so releases remain verifiable and publishable.
 
 ## What the custodian can do

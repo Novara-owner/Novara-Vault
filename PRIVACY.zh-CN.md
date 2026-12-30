@@ -225,6 +225,6 @@ Novara 不收集任何人的任何个人信息，包括儿童。由于应用完�
 
 如对隐私有疑问或请求，请联系：
 
-- **邮箱：** aura@novara.xin
+- **邮箱：** novaraxin@163.com
 - **网站：** https://novara.xin
 - **GitHub：** https://github.com/Novara-owner/Novara-Vault

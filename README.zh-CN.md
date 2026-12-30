@@ -307,7 +307,7 @@ Novara 内置**五种完整界面语言**（简体中文、繁體中文、Englis
 
 ## 不止 Windows
 
-跨平台开发已经提上日程：iOS / macOS / Linux / Android 的移植正在开发中，预计数月内完成；在与 Windows 版同级的验证标准通过之前，不承诺任何发布日期。想在跨平台版本发布时收到通知，可以发邮件到 **aura@novara.xin**（主题带 `[Cross-platform]`），我们会把你加入通知名单。
+跨平台开发已经提上日程：iOS / macOS / Linux / Android 的移植正在开发中，预计数月内完成；在与 Windows 版同级的验证标准通过之前，不承诺任何发布日期。想在跨平台版本发布时收到通知，可以发邮件到 **novaraxin@163.com**（主题带 `[Cross-platform]`），我们会把你加入通知名单。
 
 ## 隐私与安全
 

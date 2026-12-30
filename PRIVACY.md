@@ -225,6 +225,6 @@ This policy may be updated as the application evolves (for example, when a new f
 
 For privacy questions or requests, contact:
 
-- **Email:** aura@novara.xin
+- **Email:** novaraxin@163.com
 - **Website:** https://novara.xin
 - **GitHub:** https://github.com/Novara-owner/Novara-Vault

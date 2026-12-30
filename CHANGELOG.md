@@ -17,7 +17,7 @@ A stability and privacy update.
 - **MCP hardening**: the named pipe is restricted to the current user, concurrent connections have a fixed ceiling, audit appends are flushed to disk, and derived-key caches no longer keep plaintext passwords as keys.
 - **Remote diary images**: external images are blocked by default; clicking loads them through an image-only downloader that blocks loopback and private addresses, checks every redirect hop, enforces a size limit and a 20-second budget, and displays large images in chunks.
 - **File launcher**: `.ps1` entries start through PowerShell with saved arguments, working directory and administrator option.
-- **Welcome guide and contact**: the privacy-lock page now explains what the lock protects and what it does not (desktop sticky notes stay outside encryption); the contact email is `aura@novara.xin`.
+- **Welcome guide and contact**: the privacy-lock page now explains what the lock protects and what it does not (desktop sticky notes stay outside encryption); the contact email is `novaraxin@163.com`.
 
 ## [novara13] - 2026-11-20
 

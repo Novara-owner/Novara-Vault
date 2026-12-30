@@ -50,7 +50,7 @@ We take security reports seriously and will never penalize good-faith security r
 **Please report privately first**: do not open a public issue with exploit details.
 
 - **Preferred:** GitHub → **Security** tab → **Report a vulnerability** (Private Vulnerability Reporting).
-- **Alternative:** Email **aura@novara.xin** with the subject line `[Security] ...`.
+- **Alternative:** Email **novaraxin@163.com** with the subject line `[Security] ...`.
 
 Please include:
 
@@ -205,5 +205,5 @@ Security hardening continues across releases: recent rounds have tightened MCP i
 
 ## 12. Contact
 
-- **Email:** aura@novara.xin
+- **Email:** novaraxin@163.com
 - **GitHub:** https://github.com/Novara-owner/Novara-Vault

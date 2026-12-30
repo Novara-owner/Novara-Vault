@@ -50,7 +50,7 @@
 **请先私下报告**：不要在公开 Issue 中贴出漏洞细节。
 
 - **首选：** GitHub → **Security** 标签 → **Report a vulnerability**（私密漏洞上报）。
-- **备选：** 发送邮件至 **aura@novara.xin**，标题以 `[Security] ...` 开头。
+- **备选：** 发送邮件至 **novaraxin@163.com**，标题以 `[Security] ...` 开头。
 
 请尽量包含：
 
@@ -207,5 +207,5 @@ Novara 内置多层机制防止数据丢失与损坏：
 
 ## 12. 联系方式
 
-- **邮箱：** aura@novara.xin
+- **邮箱：** novaraxin@163.com
 - **GitHub：** https://github.com/Novara-owner/Novara-Vault

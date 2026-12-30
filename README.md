@@ -307,7 +307,7 @@ Your data stays portable, with no vendor lock-in:
 
 ## Beyond Windows
 
-Cross-platform development is on the roadmap: ports to iOS, macOS, Linux, and Android are in development and expected to be completed within a few months. No release dates are promised until the builds pass the same verification bar as the Windows release. To be notified when a cross-platform build ships, email **aura@novara.xin** with the subject line `[Cross-platform]` and we will add you to the announcement list.
+Cross-platform development is on the roadmap: ports to iOS, macOS, Linux, and Android are in development and expected to be completed within a few months. No release dates are promised until the builds pass the same verification bar as the Windows release. To be notified when a cross-platform build ships, email **novaraxin@163.com** with the subject line `[Cross-platform]` and we will add you to the announcement list.
 
 ## Privacy and Security
 
