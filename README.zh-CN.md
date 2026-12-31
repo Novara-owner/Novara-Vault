@@ -1,6 +1,6 @@
-﻿<p align="center">
-  <img src="images/Novara-Logo-Horizontal-v14.png" alt="Novara 标志" width="480" />
-</p>
+﻿<div align="center">
+  <img src="images/Novara-Logo-Horizontal-v14.png" alt="Novara 标志" width="410" />
+</div>
 
 <p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
 
