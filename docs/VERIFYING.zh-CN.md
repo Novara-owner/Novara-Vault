@@ -12,7 +12,7 @@
 2. 比对哈希。在 PowerShell 中：
 
    ```powershell
-   Get-FileHash .\Novara_Setup_novara14.R1.exe -Algorithm SHA256
+   Get-FileHash .\Novara_Setup_novara14.R2.exe -Algorithm SHA256
    ```
 
    结果必须与 `SHA256SUMS` 中的那一行一致。通过应用内检查更新下载的安装包，与 `SHA256SUMS` 附件描述的是同一份文件。如果你有 `sha256sum`（Git Bash、Linux），把安装包放到 `SHA256SUMS` 旁边，一条命令完成校验：
@@ -35,7 +35,7 @@ docker pull ghcr.io/novara-owner/novara-sync@sha256:<IMAGES.txt 中的 digest>
 docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/novara-owner/novara-sync:14.0.0
 ```
 
-digest 必须与 `IMAGES.txt` 一致。同一 digest 也会发布到 Docker Hub，两个来源解析到的是同一份字节。novara14.R1 未改动服务端，其 `IMAGES.txt` 钉住的是与 novara14 相同的 14.0.0 镜像 digest。
+digest 必须与 `IMAGES.txt` 一致。同一 digest 也会发布到 Docker Hub，两个来源解析到的是同一份字节。novara14.R2 未改动服务端，其 `IMAGES.txt` 钉住的是与 novara14 相同的 14.0.0 镜像 digest。
 
 ## 签名（Sigstore）
 
@@ -48,7 +48,7 @@ cosign verify-blob \
   --bundle signature.bundle \
   --certificate-identity-regexp '^https://github\.com/Novara-owner/Novara-Vault/\.github/workflows/ci\.yml@refs/tags/(v|novara)' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  Novara_Setup_novara14.R1.exe
+  Novara_Setup_novara14.R2.exe
 ```
 
 Docker 镜像的签名存放在镜像仓库中。按 digest 校验，身份条件相同：

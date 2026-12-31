@@ -8,7 +8,7 @@
 
 > This document has two jobs: (1) tell security researchers **how to report a vulnerability** privately, and (2) explain to users **how Novara protects their data and what it does not protect**.
 >
-> **Effective date:** 2026-08-14 · **Last updated:** 2026-12-16 · **Applies to:** current Novara releases
+> **Effective date:** 2026-08-14 · **Last updated:** 2026-12-31 · **Applies to:** current Novara releases
 
 ---
 
@@ -18,7 +18,8 @@ Security fixes are provided for the versions below. We strongly recommend always
 
 | Version | Status | Notes |
 |---------|--------|-------|
-| novara14.R1 (14.1) | ✅ Supported | Current release — reliability and privacy fixes (MCP write consistency, remote-image privacy, audit and access hardening); no security-model changes |
+| novara14.R2 (14.2) | ✅ Supported | Current release — in-app update fix (download write handle closed before SHA-256 verification) and contact address update; no security-model changes |
+| novara14.R1 (14.1) | ✅ Supported | Previous release — reliability and privacy fixes (MCP write consistency, remote-image privacy, audit and access hardening); no security-model changes |
 | novara14 (14.0) | ✅ Supported | Previous release — file-page launcher, API-key tooling rework, and reliability fixes |
 | novara13 (13.0) | ✅ Supported | Previous release — Novara Space: a separate password-protected encrypted store for sealed files and time capsules, local-only and outside sync, snapshots, MCP and the recycle bin; two read-only/recovery MCP tools; reliability hardening |
 | novara12 (12.0) | ✅ Supported | Previous release — interaction-layer rework: card folding with follow memory, path properties, on-card API detection, todo progress; no security-model changes |

@@ -6,6 +6,15 @@ All notable changes to Novara are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [novara14.R2] - 2026-12-31
+
+A fix update.
+
+### Fixed
+
+- **In-app update**: fixed the failure after a completed download where the progress bar reached 100% and then reported "Download failed: the file is being used by another process" — the download's write handle is now closed before SHA-256 verification; hash verification and installer launch are unchanged.
+- **Contact address**: the in-app contact address (welcome guide end page and the settings update dialog) and the public documentation now use `novaraxin@163.com` throughout.
+
 ## [novara14.R1] - 2026-12-17
 
 A stability and privacy update.
