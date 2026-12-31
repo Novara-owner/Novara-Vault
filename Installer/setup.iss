@@ -2,8 +2,8 @@
 
 
 
-#define MyAppVersion "14.1.0"
-#define MyAppDisplayVersion "novara14.R1"
+#define MyAppVersion "14.2.0"
+#define MyAppDisplayVersion "novara14.R2"
 #define MyAppPublisher "Novara"
 #define MyAppExeName "Novara.exe"
 

@@ -220,4 +220,44 @@ public class RegressionGuardsTests
         var src = Read("Pages", "BasicMemoPage.xaml.cs");
         Assert.Contains("CompositionTarget.Rendering += OnAutoScrollRendering", src);
     }
+
+
+
+
+
+    [Fact]
+    public void UpdateDownload_ClosesFileHandleBeforeHashing()
+    {
+        var src = Read("Services", "UpdateService.cs");
+        int from = src.IndexOf("await using var file = File.Create(dest);", StringComparison.Ordinal);
+        int to = from < 0 ? -1 : src.IndexOf("Sha256Hex(dest)", from, StringComparison.Ordinal);
+        Assert.True(from >= 0 && to > from, "DownloadAsync file/hash anchors missing");
+        int depth = 0;
+        bool closed = false;
+        for (int i = from; i < to; i++)
+        {
+            if (src[i] == '{') depth++;
+            else if (src[i] == '}')
+            {
+                depth--;
+                if (depth < 0) { closed = true; break; }
+            }
+        }
+        Assert.True(closed,
+            "DownloadAsync hashes dest before the File.Create handle's block closes; " +
+            "FileShare.None makes that a deterministic sharing violation after download reaches 100%");
+    }
+
+
+
+    [Fact]
+    public void ContactEmail_IsNovaraxinAt163InBothUiSurfaces()
+    {
+        var welcome = Read("MainWindow.xaml");
+        var settings = Read("Pages", "SettingsPage.xaml");
+        Assert.Contains("NavigateUri=\"mailto:novaraxin@163.com\" Content=\"novaraxin@163.com\"", welcome);
+        Assert.Contains("Content=\"novaraxin@163.com\" NavigateUri=\"mailto:novaraxin@163.com\"", settings);
+        Assert.DoesNotContain("aura@novara.xin", welcome);
+        Assert.DoesNotContain("aura@novara.xin", settings);
+    }
 }

@@ -150,21 +150,25 @@ public static class UpdateService
                 resp.EnsureSuccessStatusCode();
                 var total = resp.Content.Headers.ContentLength ?? -1;
                 await using var src = await resp.Content.ReadAsStreamAsync(idleCts.Token);
-                await using var file = File.Create(dest);
-                var buffer = new byte[81920];
-                long readTotal = 0;
-                double lastReported = -1;
-                int n;
-                while ((n = await src.ReadAsync(buffer, idleCts.Token)) > 0)
-                {
-                    await file.WriteAsync(buffer.AsMemory(0, n), ct);
-                    readTotal += n;
-                    idleCts.CancelAfter(TimeSpan.FromSeconds(30));
-                    if (total > 0)
-                    {
 
-                        var pct = Math.Round(readTotal * 100.0 / total, 1);
-                        if (pct >= 100 || pct - lastReported >= 1.0) { progress.Report(pct); lastReported = pct; }
+
+                {
+                    await using var file = File.Create(dest);
+                    var buffer = new byte[81920];
+                    long readTotal = 0;
+                    double lastReported = -1;
+                    int n;
+                    while ((n = await src.ReadAsync(buffer, idleCts.Token)) > 0)
+                    {
+                        await file.WriteAsync(buffer.AsMemory(0, n), ct);
+                        readTotal += n;
+                        idleCts.CancelAfter(TimeSpan.FromSeconds(30));
+                        if (total > 0)
+                        {
+
+                            var pct = Math.Round(readTotal * 100.0 / total, 1);
+                            if (pct >= 100 || pct - lastReported >= 1.0) { progress.Report(pct); lastReported = pct; }
+                        }
                     }
                 }
                 progress.Report(100);

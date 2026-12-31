@@ -2115,7 +2115,7 @@
                                 <HyperlinkButton x:Name="CarouselP6GitHubLink"
                                                  NavigateUri="https://github.com/Novara-owner/Novara-Vault"
                                                  Foreground="{ThemeResource AppPrimaryButtonBrush}" FontSize="14" />
-                                <HyperlinkButton NavigateUri="mailto:aura@novara.xin" Content="aura@novara.xin"
+                                <HyperlinkButton NavigateUri="mailto:novaraxin@163.com" Content="novaraxin@163.com"
                                                  Foreground="{ThemeResource AppPrimaryButtonBrush}" FontSize="14" />
                             </StackPanel>
                         </StackPanel>
