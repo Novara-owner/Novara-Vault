@@ -1,4 +1,6 @@
-﻿<h1 align="center">Novara</h1>
+﻿<p align="center">
+  <img src="images/Novara-Logo-Horizontal-v14.png" alt="Novara logo" width="480" />
+</p>
 
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 
@@ -13,10 +15,6 @@
   <img alt="Platform: Windows 10 2004+ | x64" src="https://img.shields.io/badge/platform-Windows%2010%202004%2B%20%7C%20x64-blue">
   <img alt="Runtime: .NET 10 | WinUI 3" src="https://img.shields.io/badge/.NET-10%20%7C%20WinUI%203-512BD4">
   <img alt="Releases: SHA-256 + SPDX SBOM" src="https://img.shields.io/badge/releases-SHA--256%20%2B%20SPDX%20SBOM-green">
-</p>
-
-<p align="center">
-  <img src="images/English-WelcomePage-v14.png" alt="Novara welcome page" width="720" />
 </p>
 
 ---
