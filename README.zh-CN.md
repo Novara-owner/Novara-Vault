@@ -1,8 +1,4 @@
-﻿<div align="center">
-  <img src="images/Novara-Logo-Horizontal-v14.png" alt="Novara 标志" width="410" />
-</div>
-
-<p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
+﻿<p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
 
 <p align="center">
   <a href="https://www.bestpractices.dev/projects/15308"><img alt="OpenSSF Best Practices: passing" src="https://www.bestpractices.dev/projects/15308/badge"></a>
@@ -16,6 +12,10 @@
   <img alt="Runtime: .NET 10 | WinUI 3" src="https://img.shields.io/badge/.NET-10%20%7C%20WinUI%203-512BD4">
   <img alt="Releases: SHA-256 + SPDX SBOM" src="https://img.shields.io/badge/releases-SHA--256%20%2B%20SPDX%20SBOM-green">
 </p>
+
+<div align="center">
+  <img src="images/Novara-Logo-Horizontal-v14.png" alt="Novara 标志" width="410" />
+</div>
 
 ---
 
