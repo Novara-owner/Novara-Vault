@@ -11,7 +11,7 @@
 
 | 版本 | 修复 | 回归测试 |
 |---|---|---|
-| 14.2 (R2) | 应用内更新在下载进度到达 100% 后失败（SHA-256 校验时写入句柄仍未关闭）；软件内联系邮箱更新 | `RegressionGuardsTests.UpdateDownload_ClosesFileHandleBeforeHashing`、`RegressionGuardsTests.ContactEmail_IsNovaraxinAt163InBothUiSurfaces`（CI）；`page_lifecycle_guard` V14-301/V14-302 不变量 |
+| 14.2 (R2) | 应用内更新在下载进度到达 100% 后失败（SHA-256 校验时写入句柄仍未关闭）；软件内联系邮箱更新 | `RegressionGuardsTests.UpdateDownload_ClosesFileHandleBeforeHashing`、`RegressionGuardsTests.ContactEmail_IsNovaraxinAt163InBothUiSurfaces`（CI）；`page_lifecycle_guard` 下载句柄与联系邮箱不变量 |
 | 14.1 (R1) | 备忘编辑失败、MCP 写入回滚与并发一致性、远程图片隐私、`.ps1` 通过 PowerShell 启动、欢迎页文案 | `RegressionGuardsTests`、`McpWriteRollbackTests`、`FilePathLauncherTests`（CI）；`page_lifecycle_guard` 与 `sync_guard` 不变量 |
 | 13.0 | Novara Space 容器、密钥包裹、索引与 journal：AES-256-GCM 容器与冻结向量、Argon2id 密钥槽、撕裂 journal 恢复、不可读 journal 隔离 | `SealContainerWriterTests`、`SealContainerReaderTests`、`SealKeySlotTests`、`SealKdfParamsTests`、`SealIndexTests`、`SealJournalTests`、`SealFaultInjectionTests`、`SealFormatDocTests`（CI） |
 | 13.0 | 空间不进入其余链路；备份 journal 门；补发密钥后同步自愈；32 MiB 上限；查看器 id 隔离；未分类卡首轮入场 | `SealIntegrationTests`、`SealImportTests`、`SealExportTests`；`page_lifecycle_guard` 与 `sync_guard` 源码形态不变量，各配变异用例 |
