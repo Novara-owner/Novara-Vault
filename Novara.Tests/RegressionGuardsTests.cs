@@ -260,4 +260,18 @@ public class RegressionGuardsTests
         Assert.DoesNotContain("aura@novara.xin", welcome);
         Assert.DoesNotContain("aura@novara.xin", settings);
     }
+
+
+
+
+
+    [Fact]
+    public void Installer_DefaultsToPerUserAndKeepsPreviousInstallMode()
+    {
+        var src = Read("Installer", "setup.iss");
+        Assert.Contains("PrivilegesRequired=lowest", src);
+        Assert.Contains("PrivilegesRequiredOverridesAllowed=dialog", src);
+        Assert.Contains("UsePreviousPrivileges=yes", src);
+        Assert.DoesNotContain("PrivilegesRequired=admin", src);
+    }
 }

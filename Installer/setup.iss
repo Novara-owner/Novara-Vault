@@ -2,8 +2,8 @@
 
 
 
-#define MyAppVersion "14.2.0"
-#define MyAppDisplayVersion "novara14.R2"
+#define MyAppVersion "14.3.0"
+#define MyAppDisplayVersion "novara14.R3"
 #define MyAppPublisher "Novara"
 #define MyAppExeName "Novara.exe"
 
@@ -43,6 +43,12 @@ VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
 VersionInfoVersion={#MyAppVersion}.0
 DefaultDirName={autopf}\{#MyAppName}
+
+
+
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+UsePreviousPrivileges=yes
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=no
 AllowNoIcons=yes

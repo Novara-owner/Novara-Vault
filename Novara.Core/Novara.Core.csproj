@@ -6,7 +6,7 @@
     <RootNamespace>Novara.Core</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>14.2.0</Version>
+    <Version>14.3.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
