@@ -12,7 +12,7 @@ You never need to take our word for anything on this page — every release ship
 2. Compare the hash. In PowerShell:
 
    ```powershell
-   Get-FileHash .\Novara_Setup_novara14.R2.exe -Algorithm SHA256
+   Get-FileHash .\Novara_Setup_novara14.R3.exe -Algorithm SHA256
    ```
 
    The value must match the line in `SHA256SUMS`. If you downloaded the installer through the in-app update check, it is the very same file the `SHA256SUMS` attachment describes. If you have `sha256sum` (Git Bash, Linux), place the installer next to `SHA256SUMS` and run:
@@ -35,7 +35,7 @@ To check an image you already pulled:
 docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/novara-owner/novara-sync:14.0.0
 ```
 
-The digest must match `IMAGES.txt`. The same digest is published to Docker Hub, so either source resolves to the same bytes. novara14.R2 does not change the server, so its `IMAGES.txt` pins the same 14.0.0 image digest as novara14.
+The digest must match `IMAGES.txt`. The same digest is published to Docker Hub, so either source resolves to the same bytes. novara14.R3 does not change the server, so its `IMAGES.txt` pins the same 14.0.0 image digest as novara14.
 
 ## Signatures (Sigstore)
 
@@ -48,7 +48,7 @@ cosign verify-blob \
   --bundle signature.bundle \
   --certificate-identity-regexp '^https://github\.com/Novara-owner/Novara-Vault/\.github/workflows/ci\.yml@refs/tags/(v|novara)' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  Novara_Setup_novara14.R2.exe
+  Novara_Setup_novara14.R3.exe
 ```
 
 The container image is signed in the registry. Verify it by digest, with the same identity checks:
